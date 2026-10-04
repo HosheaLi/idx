@@ -1,0 +1,845 @@
+{
+  "model": "Qwen3.5-9B-Q4_K_M",
+  "repo": "<redacted-path>",
+  "t1": [
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 10.5,
+      "prompt_n": 3502,
+      "prompt_ms": 9755,
+      "pred_n": 21,
+      "pred_ms": 675,
+      "pred_tps": 31.1,
+      "path": "<redacted-path>",
+      "lines": 380,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 7.33,
+      "prompt_n": 2401,
+      "prompt_ms": 6636,
+      "pred_n": 20,
+      "pred_ms": 638,
+      "pred_tps": 31.4,
+      "path": "<redacted-path>",
+      "lines": 282,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 8.01,
+      "prompt_n": 2727,
+      "prompt_ms": 7267,
+      "pred_n": 21,
+      "pred_ms": 694,
+      "pred_tps": 30.3,
+      "path": "<redacted-path>",
+      "lines": 278,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [
+          "OCR"
+        ],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 6.5,
+      "prompt_n": 2129,
+      "prompt_ms": 5817,
+      "pred_n": 20,
+      "pred_ms": 631,
+      "pred_tps": 31.7,
+      "path": "<redacted-path>",
+      "lines": 287,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 7.62,
+      "prompt_n": 2564,
+      "prompt_ms": 6913,
+      "pred_n": 20,
+      "pred_ms": 653,
+      "pred_tps": 30.6,
+      "path": "<redacted-path>",
+      "lines": 326,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [
+          "cpp",
+          "llama"
+        ],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 9.37,
+      "prompt_n": 3188,
+      "prompt_ms": 8672,
+      "pred_n": 21,
+      "pred_ms": 645,
+      "pred_tps": 32.6,
+      "path": "<redacted-path>",
+      "lines": 300,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 7.45,
+      "prompt_n": 2510,
+      "prompt_ms": 6805,
+      "pred_n": 18,
+      "pred_ms": 583,
+      "pred_tps": 30.8,
+      "path": "<redacted-path>",
+      "lines": 267,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 7.99,
+      "prompt_n": 2570,
+      "prompt_ms": 7124,
+      "pred_n": 26,
+      "pred_ms": 809,
+      "pred_tps": 32.1,
+      "path": "<redacted-path>",
+      "lines": 273,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 10.02,
+      "prompt_n": 3411,
+      "prompt_ms": 9278,
+      "pred_n": 20,
+      "pred_ms": 646,
+      "pred_tps": 30.9,
+      "path": "<redacted-path>",
+      "lines": 390,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [
+          "OCR"
+        ],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 10.59,
+      "prompt_n": 3628,
+      "prompt_ms": 9866,
+      "pred_n": 19,
+      "pred_ms": 625,
+      "pred_tps": 30.4,
+      "path": "<redacted-path>",
+      "lines": 384,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 11.61,
+      "prompt_n": 3980,
+      "prompt_ms": 10920,
+      "pred_n": 19,
+      "pred_ms": 619,
+      "pred_tps": 30.7,
+      "path": "<redacted-path>",
+      "lines": 379,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 7.52,
+      "prompt_n": 2499,
+      "prompt_ms": 6804,
+      "pred_n": 21,
+      "pred_ms": 664,
+      "pred_tps": 31.6,
+      "path": "<redacted-path>",
+      "lines": 276,
+      "checks": {
+        "单行": true,
+        "以文件开头": false,
+        "过长": false,
+        "提到标识符": [],
+        "源码中不存在": [],
+        "幻觉率": 0.0
+      }
+    }
+  ],
+  "t2": [
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 18.71,
+      "prompt_n": 3573,
+      "prompt_ms": 9922,
+      "pred_n": 258,
+      "pred_ms": 8744,
+      "pred_tps": 29.5,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 130
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 161
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 104
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 15.49,
+      "prompt_n": 2472,
+      "prompt_ms": 6969,
+      "pred_n": 255,
+      "pred_ms": 8479,
+      "pred_tps": 30.1,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 7,
+        "锚点有效率": 0.7142857142857143,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 54
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 44
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": false,
+            "泛泛而谈": false,
+            "长度": 59
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": false,
+            "泛泛而谈": false,
+            "长度": 75
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 47
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 74
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 48
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 14.21,
+      "prompt_n": 2798,
+      "prompt_ms": 7604,
+      "pred_n": 197,
+      "pred_ms": 6559,
+      "pred_tps": 30.0,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 102
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 104
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 105
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 10.63,
+      "prompt_n": 2200,
+      "prompt_ms": 5939,
+      "pred_n": 139,
+      "pred_ms": 4641,
+      "pred_tps": 30.0,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 0.6666666666666666,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": false,
+            "泛泛而谈": false,
+            "长度": 32
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 85
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 69
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 14.18,
+      "prompt_n": 2635,
+      "prompt_ms": 7168,
+      "pred_n": 211,
+      "pred_ms": 6954,
+      "pred_tps": 30.3,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 4,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 84
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 80
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 104
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 111
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 15.38,
+      "prompt_n": 3259,
+      "prompt_ms": 8834,
+      "pred_n": 196,
+      "pred_ms": 6510,
+      "pred_tps": 30.1,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.3333333333333333,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 70
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": true,
+            "长度": 62
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 85
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 11.11,
+      "prompt_n": 2581,
+      "prompt_ms": 7043,
+      "pred_n": 121,
+      "pred_ms": 4014,
+      "pred_tps": 30.1,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.3333333333333333,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 64
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 70
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": true,
+            "长度": 77
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 10.43,
+      "prompt_n": 2641,
+      "prompt_ms": 7180,
+      "pred_n": 96,
+      "pred_ms": 3192,
+      "pred_tps": 30.1,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 34
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 27
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 31
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 18.22,
+      "prompt_n": 3482,
+      "prompt_ms": 9422,
+      "pred_n": 262,
+      "pred_ms": 8762,
+      "pred_tps": 29.9,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 204
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 119
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 116
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 15.16,
+      "prompt_n": 3699,
+      "prompt_ms": 10158,
+      "pred_n": 143,
+      "pred_ms": 4852,
+      "pred_tps": 29.5,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 112
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 91
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 99
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 18.92,
+      "prompt_n": 4051,
+      "prompt_ms": 11168,
+      "pred_n": 227,
+      "pred_ms": 7654,
+      "pred_tps": 29.7,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 107
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 84
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 67
+          }
+        ]
+      }
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 22.36,
+      "prompt_n": 2570,
+      "prompt_ms": 7087,
+      "pred_n": 449,
+      "pred_ms": 15234,
+      "pred_tps": 29.5,
+      "path": "<redacted-path>",
+      "checks": {
+        "条数": 3,
+        "锚点有效率": 1.0,
+        "泛泛而谈率": 0.0,
+        "明细": [
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 295
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 126
+          },
+          {
+            "text": "<redacted>",
+            "anchor": "<redacted>",
+            "锚点有效": true,
+            "泛泛而谈": false,
+            "长度": 59
+          }
+        ]
+      }
+    }
+  ],
+  "t3": [
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 3.24,
+      "prompt_n": 580,
+      "prompt_ms": 1639,
+      "pred_n": 48,
+      "pred_ms": 1557,
+      "pred_tps": 30.8,
+      "sha": "<redacted-sha>",
+      "path": "<redacted-path>",
+      "diff_lines": 41,
+      "verdict": "REPLACE"
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 4.87,
+      "prompt_n": 597,
+      "prompt_ms": 1720,
+      "pred_n": 95,
+      "pred_ms": 3114,
+      "pred_tps": 30.5,
+      "sha": "<redacted-sha>",
+      "path": "<redacted-path>",
+      "diff_lines": 41,
+      "verdict": "REPLACE"
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 1.44,
+      "prompt_n": 244,
+      "prompt_ms": 780,
+      "pred_n": 20,
+      "pred_ms": 636,
+      "pred_tps": 31.4,
+      "sha": "<redacted-sha>",
+      "path": "<redacted-path>",
+      "diff_lines": 29,
+      "verdict": "REPLACE"
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 0.84,
+      "prompt_n": 258,
+      "prompt_ms": 781,
+      "pred_n": 2,
+      "pred_ms": 35,
+      "pred_tps": 56.5,
+      "sha": "<redacted-sha>",
+      "path": "<redacted-path>",
+      "diff_lines": 13,
+      "verdict": "KEEP"
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 4.83,
+      "prompt_n": 597,
+      "prompt_ms": 1724,
+      "pred_n": 94,
+      "pred_ms": 3087,
+      "pred_tps": 30.4,
+      "sha": "<redacted-sha>",
+      "path": "<redacted-path>",
+      "diff_lines": 44,
+      "verdict": "REPLACE"
+    },
+    {
+      "content": "<redacted>",
+      "reasoning": "<redacted>",
+      "wall_s": 2.14,
+      "prompt_n": 155,
+      "prompt_ms": 511,
+      "pred_n": 49,
+      "pred_ms": 1600,
+      "pred_tps": 30.6,
+      "sha": "<redacted-sha>",
+      "path": "<redacted-path>",
+      "diff_lines": 12,
+      "verdict": "REPLACE"
+    }
+  ],
+  "total_wall_s": 307.6
+}

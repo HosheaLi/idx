@@ -1,0 +1,217 @@
+{
+  "repo": "<redacted-path>",
+  "note": "由 /tmp/idxbench2/bench.log 重建",
+  "files": [
+    {
+      "path": "<redacted-path>",
+      "lines": 343,
+      "wall_s": 12.81,
+      "prompt_n": 3661,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 33,
+      "s_字符": 68
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 309,
+      "wall_s": 11.33,
+      "prompt_n": 3149,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 47,
+      "s_字符": 80
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 44,
+      "wall_s": 3.56,
+      "prompt_n": 629,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 32,
+      "s_字符": 50
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 331,
+      "wall_s": 11.83,
+      "prompt_n": 3903,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 32,
+      "s_字符": 55
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 263,
+      "wall_s": 9.23,
+      "prompt_n": 2575,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 32,
+      "s_字符": 70
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 292,
+      "wall_s": 9.33,
+      "prompt_n": 2536,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 25,
+      "s_字符": 96
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 321,
+      "wall_s": 12.17,
+      "prompt_n": 3762,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 30,
+      "s_字符": 71
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 256,
+      "wall_s": 10.61,
+      "prompt_n": 3284,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 25,
+      "s_字符": 55
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 307,
+      "wall_s": 10.36,
+      "prompt_n": 3145,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 29,
+      "s_字符": 79
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 289,
+      "wall_s": 8.6,
+      "prompt_n": 3107,
+      "f": "<redacted>",
+      "s": [],
+      "f_len": 33,
+      "s_字符": 0
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 310,
+      "wall_s": 9.22,
+      "prompt_n": 3402,
+      "f": "<redacted>",
+      "s": [],
+      "f_len": 31,
+      "s_字符": 0
+    },
+    {
+      "path": "<redacted-path>",
+      "lines": 255,
+      "wall_s": 9.33,
+      "prompt_n": 2844,
+      "f": "<redacted>",
+      "s": [
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        },
+        {
+          "text": "<redacted>",
+          "anchor": "<redacted>"
+        }
+      ],
+      "f_len": 43,
+      "s_字符": 72
+    }
+  ],
+  "total_wall_s": 118.4
+}

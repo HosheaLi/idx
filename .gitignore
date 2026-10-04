@@ -1,0 +1,9 @@
+# Go
+/idx
+/dist/
+*.test
+*.out
+
+# 本地实验产物
+/tmp/
+.DS_Store
