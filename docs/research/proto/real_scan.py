@@ -374,12 +374,50 @@ def status_bench(repo, repeat=30, clone=None):
     return res
 
 
+def vendor_legacy(root):
+    """复现**已被推翻的**第一版 vendor 判定（路径模式），供后人看清它错在哪。
+
+    第一版用 `webapp/external/` + `WEB-INF/static/` 两个路径模式，
+    数出"30.3% 是 vendor"。逐个打开看才发现：命中的绝大多数是**工程自有的业务 JS**。
+
+    保留这个模式是为了让那个错误**可复现、可对照**——不是因为它有用。
+    """
+    PAT = ("webapp/external/", "WEB-INF/static/")
+    lib_re = re.compile(
+        r"jquery|codemirror|webuploader|spread|bootstrap|layui|echarts|moment|"
+        r"ztree|ueditor|kindeditor|highcharts|font-?awesome|pdf\.js|viewer\.js", re.I)
+    hits = own = lib = 0
+    samples_own = []
+    for dp, _, fns in os.walk(root):
+        for n in fns:
+            full = os.path.join(dp, n)
+            rel = os.path.relpath(full, root)
+            if not classify(rel, full)[0]:
+                continue
+            if not any(p in rel for p in PAT):
+                continue
+            hits += 1
+            if lib_re.search(rel) or is_minified(rel):
+                lib += 1
+            else:
+                own += 1
+                if len(samples_own) < 5:
+                    samples_own.append(rel)
+    return {"路径模式命中": hits, "其中确属第三方库或压缩产物": lib,
+            "误杀_工程自有代码": own,
+            "误杀样本": samples_own,
+            "结论": "第一版据此断言『30.3% 是 vendor』——错得危险"}
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
     if sys.argv[1] == "scan":
         print(json.dumps(scan(sys.argv[2]), ensure_ascii=False, indent=2))
+        return 0
+    if sys.argv[1] == "vendor-legacy" and len(sys.argv) >= 3:
+        print(json.dumps(vendor_legacy(sys.argv[2]), ensure_ascii=False, indent=2))
         return 0
     if sys.argv[1] == "vendor" and len(sys.argv) >= 4:
         print(json.dumps(vendor_layers(sys.argv[2]), ensure_ascii=False, indent=2))

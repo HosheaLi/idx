@@ -103,12 +103,42 @@ idx cache   gc | stat
 所以核心依赖抽象成一个接口（决策与实测见 [ADR-0003](docs/adr/0003-VCS-无关化.md)）：
 
 ```go
+// FileMeta 是覆盖集合里的一个条目（候选）。
+type FileMeta struct {
+    Path   string // 相对项目根
+    Size   int64  // 字节数；由 backend 免费提供（git 取自 ls-tree -l，dir 取自 stat）
+    Digest string // backend 定义的内容摘要：git 用 blob sha1，svn/dir 用 sha256
+}
+
+// Snapshot 是标记里那份断言的**完整内容**——身份 + 逐文件基线。
+//
+// 为什么不能只传一个 `id` 字符串：git 的 id 是 commit sha，可以反查 diff；
+// 但 `dir` 的 id 是**清单哈希**，哈希不可反查——
+// 它判断"哪些文件变了"必须依赖逐文件基线，而那些基线在 INDEX.md 里。
+// 早先的签名 `Changed(ctx, id string)` 对 dir backend **写不出来**。
+type Snapshot struct {
+    Kind      string            // "git" | "svn" | "dir"
+    ID        string            // 状态标识，写进标记的 src_id
+    Baselines map[string]string // 逐文件摘要（来自 INDEX.md 的条目头）
+}
+
 type Source interface {
-    Kind() string                                          // "git" | "svn" | "dir"
-    Identity(ctx context.Context) (string, error)           // 当前状态的标识，写进标记
-    Files(ctx context.Context, id string) ([]FileMeta, error) // 覆盖集合候选
-    Changed(ctx context.Context, id string) ([]string, error) // 自 id 以来变化的路径
-    Read(ctx context.Context, id, path string) ([]byte, error) // 读内容
+    Kind() string
+
+    // Snapshot 返回当前状态的完整快照。**只有 sync/build 需要调它**——
+    // status 用 Changed(snap) 即可，不必为算 Identity 而多遍历一遍。
+    Snapshot(ctx context.Context) (Snapshot, error)
+
+    // Files 返回覆盖集合候选（含体积与摘要，供 §9.1 的规则过滤）。
+    Files(ctx context.Context, snap Snapshot) ([]FileMeta, error)
+
+    // Changed 返回相对 snap 变化的路径。
+    // git：diff <snap.ID>   svn：diff -r <snap.ID>   dir：与 snap.Baselines 逐条比对
+    Changed(ctx context.Context, snap Snapshot) ([]string, error)
+
+    // Read 读取 snap 对应状态下某文件的内容。
+    // git：cat-file <snap.ID>:<path>   svn：cat -r <snap.ID>   dir：直接读工作区
+    Read(ctx context.Context, snap Snapshot, path string) ([]byte, error)
 }
 ```
 
@@ -474,6 +504,22 @@ sync 结束，进程退出，内存归还
 3. 再不过且原因是"非中文"（没有顿号可截）→ **丢弃整个 `F`**，该文件记失败进
    `rejected.tsv`，**不写标记**。截断过的条目在 `INDEX.md` 里写作 `F!:`，含义见 §4.2。
 
+> ⚠️ **G2③ 的"主类型名"规则实际只在 Java 上成立。** Java 强制"一个公开类型一个同名文件"，
+> 所以"与文件基名同名的声明"是个可靠判据。但：
+>
+> | 语言 | 文件基名 | 主类型名 | 匹配？ |
+> |---|---|---|---|
+> | Java | `SampleController.java` | `SampleController` | ✅ |
+> | Python | `foo_bar.py` | `FooBar` | ❌ 命名约定不同 |
+> | Go | `http_server.go` | `HTTPServer` | ❌ Go 没有同名约定 |
+> | TS | `user.service.ts` | `UserService` | ❌ |
+>
+> 其他语言会退化到"取文件中第一个顶层类型声明"，**而那往往不是主类型**
+> （Go 常把辅助结构体写在前面）。
+> **M2 用正则起步时的取舍**：非 Java 语言只做"同名匹配"这一半，
+> 匹配不上就**不排除任何类型名**（宁可放过，不可错杀）——
+> 这会让 G2 在非 Java 语言上弱一档，是已知的、明示的降级。
+
 > **G2 只拒"本文件的主类型名"，不拒所有类型名。** 早先写成"类型名默认不作为锚点"是过宽的：
 > 按那个读法，[07 §12.3](docs/research/07-M0基准测试结果.md) 里被评为 ✅ 精确锚点的
 > `RedactedTypeE` / `RedactedTypeJ` 也会被丢掉。
@@ -560,6 +606,7 @@ sync 结束，进程退出，内存归还
 | I3 | 无静默丢失 | 任何 `S` 消失必须在墓碑或 `rejected.tsv` 中有记录。⚠️ **这两份状态不随克隆传播**（§2），新克隆上无从判定 → `verify --deep` 必须报 `I3 UNVERIFIABLE`，**不得报通过** |
 | I4 | 最小性 | 未分类为 C1+、**且不因反向引用级联而受影响**的文件，其条目一个字节都不应变。（§7 的 `R` 反向级联是这条的显式例外） |
 | I5 | 标记是断言 | **一次 sync 整体成功**才写标记；写入前重取 `src_id` 指向的状态，已移动则丢弃重算。闸门丢弃单条 `S` **不算**失败（§4.1 规则 3） |
+| I5′ | **摘要与条目同生共死** | 逐条目摘要只在**该文件的条目成功写入后**才更新。整体失败时标记不变，则该次算出的摘要**一并丢弃**——否则下次 `status` 会认为这些文件"未变"，而它们的条目其实没生成 |
 | I6 | 体积上界 | 500 文件 ≤**100K** token。推导：`F`+`S`(132/101) + `R`+`A`(+90，[07 §5.1](docs/research/07-M0基准测试结果.md) 的加性常数) × 500 × 0.554 → RepoB **61.5K** / RepoA **52.9K**，再加每条目摘要 ~3.3K。**全部是推估**，从未真跑过 500 文件全字段。2026-10-11 决策：样本不足，**先放宽到 100K，收集 ≥5 个真实仓库的分布后再压缩**（[PRD §7.5 D1](PRD.md)） |
 | I7′ | **指纹可重算** | `src_id` 必须能在**任何副本**上独立重算：另一次克隆、导出的压缩包、另一台机器。**不允许任何『别处算不出来』的标识**（tree oid、本机序号、绝对路径）。这是 §3.6 那个缺陷的一般化——同时管住 git / svn / dir 三种 backend |
 | I8 | **门禁无死锁** | 存在一个满足『`src_id` 覆盖 HEAD』的仓库状态使覆盖谓词为空（§3.4）。这条断言的是『门禁可达』，防止再次引入只有 `--no-verify` 能过的门禁 |
@@ -759,6 +806,34 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 新增文件在 `sync` 时才做完整判定（即上一条的重算）。
 
 用户在 `config.toml` 里可增删白名单与排除表——**这是 R2/R4 能否成立的开关**。
+
+### 9.2 六种状态
+
+`status` 报的是**六个互不相同的集合运算结果**（零模型、零网络）：
+
+```
+$ idx status
+STALE        漂移 3 个       src/auth/a1.go, src/api/h1.go, ...
+MISSING      缺条目 2 个     src/new/feature.go, src/new/util.go
+ORPHAN       幽灵条目 1 个   src/old/legacy.go（文件已不在覆盖集合内）
+UNVERIFIABLE 无法判定        src_id 不在本地（浅克隆 / amend 后 gc）
+GATE         丢弃 4 条       闸门丢弃明细，`idx status --why`
+EXCLUDED     排除 27 个      ├ 超过体积上限 2 个（**是 .java**）├ 二进制 24 个 └ 非 UTF-8 1 个
+```
+
+| 状态 | 含义 | 在哪个 backend 下可能出现 |
+|---|---|---|
+| `STALE` | 索引记录的摘要与当前不符 | 全部 |
+| `MISSING` | 在覆盖集合里、索引里没有 | 全部（`dir` 下靠遍历发现） |
+| `ORPHAN` | 索引里有、覆盖集合里没有 | 全部 |
+| `UNVERIFIABLE` | `src_id` 无法在当前副本上重算 | git（提交被 gc）；`dir` 下不会出现 |
+| `GATE` | 被闸门丢弃的条目计数 | 全部（M2 起） |
+| `EXCLUDED` | 被覆盖集合规则挡掉的文件计数 | 全部 |
+
+> **`MISSING` 是最危险的一种**：agent 对这块代码**完全没有认知，而且不知道自己没有**。
+>
+> **六种都是"正常状态"，不是错误。** 一个健康的索引也会偶发 `EXCLUDED` 与 `ORPHAN`
+> （比如一个文件刚被删）。判定错误与否看的是 **`STALE`/`MISSING` 是否为空**。
 
 ## 10. 仓库结构
 

@@ -252,8 +252,12 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - 在一个**没有 `.git` 也没有 `.svn`** 的普通目录里，`idx init` 不报错、不自动建仓库，
   `idx build` → `idx status` → `idx read` 全链路可用
 - 把该项目目录 `cp -r` 到另一台机器，`idx status` 仍能正确判定新鲜度（I7′）
-- 三个 backend 都能通过同一套 `Source` 契约测试（见 [TESTING §2](TESTING.md)）
-- **不承诺三者性能相同**：规格按 backend 分别声明成本
+- 三个 backend 都能通过**同一套 `Source` 契约测试**（定义见 [TESTING §4.0](TESTING.md)）
+- **`dir` backend 的 `status` 在无缓存时 ≤1s、有缓存时 ≤300ms**（6,616 文件基准；
+  实测 122ms 热 / 324ms 冷）。**`svn` backend 的性能在实测前不作承诺**
+
+> **性能不作统一承诺**：三个 backend 的成本结构不同（git 9.5ms / dir 122ms / svn 未测）。
+> 规格按 backend 分别声明，不给一个笼统的"几十毫秒"——那是前几版犯过的错。
 
 ---
 
