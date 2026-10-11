@@ -142,7 +142,7 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 | 4 | `source.Identity()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | ⬜ |
 | 5 | `drift.Classify` | STALE / MISSING / ORPHAN / UNVERIFIABLE 四类 | ⬜ |
 | 6 | `source.Changed(id)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | ⬜ |
-| 6b | `statcache` | 热 25ms / 冷 162ms；**缓存丢失只能变慢、不能给出错误结论** | ⬜ |
+| 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | ⬜ |
 | 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | ⬜ |
 | 6d | `source.CoveredBy(src, cur)` | **覆盖谓词**；`idx verify` 的唯一依据 | ⬜ |
 | 7 | `idx status` | CLI：漂移报告 + exit code | ⬜ |
