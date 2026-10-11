@@ -34,16 +34,16 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | # | Seam | 形态 | 测试类型 | 为什么是它 |
 |---|---|---|---|---|
 | **S1** | `internal/indexfile` | **纯函数**：文本进、结构出 | Unit | `INDEX.md` 的格式契约；漂移检测与闸门都依赖它 |
-| **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, revOK bool) → Report` | Unit | 漂移**分类规则**。git 的输出作为参数传入，因此不需要真仓库 |
+| **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, verifiable bool) → Report` | Unit | 漂移**分类规则**（§9.2 六种状态）。backend 的输出作为参数传入，因此不需要真仓库 |
 | **S3** | `internal/entry` 闸门 | **纯函数**：`(path, f string, ss []S, src []byte) → []Violation` | Unit | 三条机械闸门；纯判定，零 IO。**`path` 是必需的**——G2③ 要拿文件基名判断"主类型名"，早先漏了它，那条闸门按签名根本写不出来 |
-| **S4** | `internal/source` | **接口** `Source`（§3.0）：`Kind/Identity/Files/Changed/Read` | Contract + Integration | 三个 backend 共用一套契约测试。**契约测试是这里的重点**——它保证 git/svn/dir 语义一致 |
+| **S4** | `internal/source` | **接口** `Source`（§3.0）：`Kind/Snapshot/Files/Changed/CoveredBy/Read` | Contract + Integration | 三个 backend 共用一套契约测试。**契约测试是这里的重点**——它保证 git/svn/dir 语义一致 |
 | **S4′** | 同上，`dir` backend | 无 VCS 目录 | Integration | **零外部依赖**，是三个 backend 里最容易测的；也是"复制到另一台机器仍可判定"（I7′）的验证场 |
 | **S4a** | `internal/statcache` | 纯函数 + 文件 IO | Unit + Integration | 缓存只用于证伪（跳过哈希），**缓存丢失只能变慢、不能给出错误结论**——这条要有专门测试 |
 | **S5** | CLI | `idx <cmd>` 的 stdout + exit code | E2E | 只覆盖关键路径，不重复单元测试已覆盖的分支 |
 
 **S2 的设计是这个分层的关键**：`drift` 不自己调 git，而是接收
 `indexed`（`INDEX.md` 里的路径）、`coverage`（覆盖集合）、`changed`（`git diff` 的结果）、
-`revOK`（`src_id` 是否在本地可达）。
+`verifiable`（`src_id` 能否在当前副本上重算）。
 于是 STALE / MISSING / ORPHAN / UNVERIFIABLE 四种结论的全部边界情况
 都能用字符串切片测出来，不需要仓库夹具。
 
@@ -80,6 +80,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | `Identity()` 稳定 | 同一状态连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
 | `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0） |
 | `Changed()` 正确 | 改一个文件 → 非空且精确；改回 → 空；复制目录后 → 空 |
+| `CoveredBy()` 不碰工作区 | **改了文件但没提交 → `CoveredBy` 仍为 true**（这条是门禁无死锁的契约保证） |
 | `Read()` 与 `Files()` 对齐 | 每个 `Files()` 返回的路径都能 `Read()` 成功 |
 | **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作 |
 
@@ -139,12 +140,13 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 | 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记，区分"无标记"与"标记损坏" | ✅ 已完成（4 个测试，100% 覆盖） |
 | 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m` | ⬜ |
 | 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | ⬜ |
-| 4 | `source.Identity()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | ⬜ |
+| 4 | `source.Snapshot()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | ⬜ |
 | 5 | `drift.Classify` | STALE / MISSING / ORPHAN / UNVERIFIABLE 四类 | ⬜ |
-| 6 | `source.Changed(id)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | ⬜ |
+| 6 | `source.Changed(snap)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | ⬜ |
 | 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | ⬜ |
 | 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | ⬜ |
-| 6d | `source.CoveredBy(src, cur)` | **覆盖谓词**；`idx verify` 的唯一依据 | ⬜ |
+| 6d | `source.CoveredBy(snap)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：等价于 Changed | ⬜ |
+| 6e | `source.Read(snap, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | ⬜ |
 | 7 | `idx status` | CLI：漂移报告 + exit code | ⬜ |
 | 8 | `idx read` | 新鲜度先于内容输出 | ⬜ |
 | 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | ⬜ |

@@ -132,9 +132,18 @@ type Source interface {
     // Files 返回覆盖集合候选（含体积与摘要，供 §9.1 的规则过滤）。
     Files(ctx context.Context, snap Snapshot) ([]FileMeta, error)
 
-    // Changed 返回相对 snap 变化的路径。
+    // Changed 返回相对 snap 变化的路径（含未提交改动）。
     // git：diff <snap.ID>   svn：diff -r <snap.ID>   dir：与 snap.Baselines 逐条比对
     Changed(ctx context.Context, snap Snapshot) ([]string, error)
+
+    // CoveredBy 报告 snap 是否覆盖"最后一次提交/定稿的状态"——**门禁用的谓词**。
+    //
+    // 它与 Changed 的关键区别：**不碰工作区**。
+    // git：diff --quiet <snap.ID> HEAD（提交↔提交，9.5ms，不受 racy 影响）
+    // dir：没有"提交"这个概念 → 退化为 Changed(snap) 是否为空（即 L1 == L2）
+    //
+    // 门禁必须用它而不是 Changed（§3.4）：用 Changed 会死锁。
+    CoveredBy(ctx context.Context, snap Snapshot) (bool, error)
 
     // Read 读取 snap 对应状态下某文件的内容。
     // git：cat-file <snap.ID>:<path>   svn：cat -r <snap.ID>   dir：直接读工作区
@@ -263,11 +272,11 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 ### 3.4 两个谓词，两个消费者——绝不能混用
 
 ```
-覆盖谓词   Source.Changed(基线) ∩ 已提交范围
+覆盖谓词   Source.CoveredBy(snap)          —— **不碰工作区**
            ├─ 消费者：门禁 idx verify
            └─ 问的是：索引覆盖到"最后一次提交/快照"了吗？
 
-工作区谓词 全部差异（含未提交改动）
+工作区谓词  Source.Changed(snap)            —— 含未提交改动
            ├─ 消费者：idx status --worktree / idx read
            └─ 问的是：索引相对当前工作区差多少？
 ```
@@ -289,8 +298,10 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 这是"不阻断正常提交"与"索引尽量新"之间的必然后果——
 下一次提交时覆盖谓词就会变非空并要求 `idx sync`。
 
-**在 `dir` backend 下没有"提交"这个概念**，覆盖谓词退化为"摘要是否全部一致"，
-成本等于 §3.2 的冷/热路径。**无 VCS 也就没有钩子**，所以 R8 的门禁只对 git/svn 有意义。
+**在 `dir` backend 下没有"提交"这个概念**，`CoveredBy` 退化为"摘要是否全部一致"，
+成本等于 §3.2 的冷/热路径（122ms 热 / 324ms 冷）。
+**无 VCS 也就没有钩子**，所以 R8 的门禁只对 git/svn 有意义——
+`dir` 下 `verify` 仍可进 CI / Makefile，但它不再是"门禁"。
 
 ### 3.5 未跟踪文件算 MISSING，不算漂移
 
