@@ -161,7 +161,7 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 ② 在真实 git 仓库上：status / read / verify 三个命令可用
 ③ 在【无版本控制】的目录上：同上三个命令可用（dir backend）
 ④ 契约测试对 git 与 dir 两个 backend 都通过
-⑤ 性能：git 的 status ≤150ms；dir 的热 ≤300ms（6,616 文件基准）
+⑤ 性能按 backend 分别达标（[PRD R4](PRD.md)）：git L1 ≤150ms；dir L1 ≤300ms（6,616 文件基准）
 ```
 
 > 切片 4 原为 `WorktreeTree`（临时 index + `write-tree`）。**已删除**：
