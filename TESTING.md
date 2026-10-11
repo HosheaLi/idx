@@ -144,7 +144,10 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 4. 未提交的工作区改动 → 能检出
 5. **未跟踪的新文件 → 报 MISSING，不报 STALE**（见 [ARCHITECTURE §3.2](ARCHITECTURE.md)：
    未跟踪文件不属于任何提交，sync 永远覆盖不到它，算作漂移就是永久 STALE）
-6. **`revOK=false`（浅克隆，`src_commit` 不在本地）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN
+6. **`revOK=false`（`src_commit` 不在本地）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN。
+   触发方式有两种，**都要测**：`git clone --depth=1`，以及
+   **`git commit --amend` 改写 `src_commit` 指向的提交后 `git gc --prune=now`**——
+   后者是日常操作，前者是少数情况
 7. **覆盖集合外的文件被改动 → 仍报 CLEAN**（R10 的验收）
 8. **从子目录调用 → 结果与从仓库根调用完全一致**（`.git` 路径与 pathspec 都必须锚定仓库根）
 9. 空仓库（unborn HEAD）→ 明确报错，不 panic

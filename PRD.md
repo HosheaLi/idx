@@ -79,7 +79,8 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - **克隆必须用 `file://` 或真远端，不能用 `--local`**：`--local` 硬链全部对象、包括不可达对象，
   会掩盖"标记里存了不被任何 commit 引用的 oid"这类缺陷——原设计正是这样漏过去的
 - `git gc --prune=now` 之后 `idx status` 依然工作
-- `git clone --depth=1`（`src_commit` 不在本地）→ 报 `UNVERIFIABLE` 且 **exit 2**，不崩溃、不谎报 CLEAN
+- `src_commit` 不在本地（`git clone --depth=1`，或 **amend·rebase 后 gc**）→ 报 `UNVERIFIABLE`，
+  提示 `idx sync` 重建；**exit 2（不是 exit 1）**，不崩溃、不谎报 CLEAN、**门禁放行**
 - **规模边界**：以上判据按 **2000 文件**定义。超过 **2 万文件**的行为未实测
   （原设计里"十万文件 `write-tree` ≈4s"的隐患随 §3.4 的机制作废而消失，
   但 diff 与覆盖集合枚举本身仍是线性成本）。monorepo 分片 / `--scope` 策略**尚未设计**，
@@ -130,6 +131,11 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
   "索引尽量新"之间的必然取舍，必须写进文档而不是假装不存在
 - 未跟踪文件**不算陈旧**（它不属于任何提交，sync 永远覆盖不到），只进 `MISSING`
 - 不因 rebase 卡死（实测 `pre-commit` 在 rebase 期间不触发）
+- **钩子只在 exit 1 时阻断**。`exit 2`（无法判定）与 `exit 3`（生成失败）**只警告不阻断**。
+  这条是防死锁的：`src_commit` 会因为一次普通的 `git commit --amend` 变成孤儿
+  （实测：amend 后该提交不被任何 ref 引用，`gc` 后对象消失，`git diff` 报 `fatal: bad object`），
+  此时 `verify` 只能报 `UNVERIFIABLE`。**若把它当成失败，用户 amend 一次就再也提交不了。**
+  原则：**一个没有 in-band 出路的环境问题，不能拦住提交**
 - **`INDEX.md` 不存在时不阻断提交**（否则没配 key / 离线的新用户永远无法提交），
   改为打印引导命令后放行
 
@@ -245,7 +251,7 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | 仓库存在但没有提交（unborn HEAD） | 报 `尚无提交，无可索引内容`；**`sync` 不写标记** | 2 |
 | `INDEX.md` 不存在 | `status` 报 `未建立索引`；`verify` **放行**（见 R8） | `status` 3 / `verify` 0 |
 | `INDEX.md` 标记损坏 | 报 `标记损坏`，**不退化成"无标记"** | 2 |
-| `src_commit` 不在本地（浅克隆） | 报 `UNVERIFIABLE 历史不足` | 2 |
+| `src_commit` 不在本地（浅克隆 / **amend·rebase 后 gc**） | 报 `UNVERIFIABLE`，提示 `idx sync` 重建；**`verify` 放行并警告** | 2 |
 | 覆盖集合为空 | 报 `覆盖集合为空`，不写空索引 | 2 |
 | 无权限读文件 / 读目录 | 跳过该文件并计入 `rejected.tsv`，其余继续 | 0 |
 | 模型：无 key / 认证失败 | 不写标记，打印配置指引 | 3 |
@@ -254,6 +260,8 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | 磁盘写入失败 | 不写标记，报错上抛 | 3 |
 
 **exit code 约定**：`0` 正常 / `1` 有漂移或校验失败 / `2` 无法判定（环境问题）/ `3` 生成失败（可重试）。
+
+> **钩子只在 exit 1 时阻断**。exit 2/3 只警告——它们描述的是环境问题，而**一个没有 in-band 出路的环境问题拦住提交，就等于把用户锁在门外**（`git commit --amend` 后 `src_commit` 变孤儿就是这种情形，见 R8）。
 
 > **绝不允许的失败模式**：把"无法判定"当成"没问题"。任何不能确证 CLEAN 的情形都必须
 > 落到 exit 2 并显式说明，而不是静默返回 0——那是把"诚实陈旧"换成"静默错误"。

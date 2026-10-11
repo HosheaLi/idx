@@ -163,9 +163,19 @@ idx cache   gc | stat
 
 - **用内容比对，不用提交列表比对**——后者在"改了又改回"时误报
 - `git` 必须带 `-c core.quotepath=false`，否则非 ASCII 路径被转义成 `\345\233\276...`
-- **`src_commit` 可能不在本地**（`git clone --depth=1` 只取到 tip）。先用
-  `git cat-file -e <sha>^{commit}` 探活：缺失时输出 `UNVERIFIABLE 历史不足` 并以 exit 2 退出，
-  **不是崩溃、也不是假装 CLEAN**
+- **`src_commit` 可能不在本地**。先用 `git cat-file -e <sha>^{commit}` 探活，
+  缺失时输出 `UNVERIFIABLE` 并提示 `请运行 idx sync 重建索引`。
+
+  > ⚠️ **主因不是浅克隆，是 amend / rebase。** 实测：`idx sync` 记下 `src_commit = C2` 后，
+  > 一次普通的 `git commit --amend`（比如改提交信息）就让 C2 不被任何 ref 引用，
+  > `git gc` 之后对象彻底消失，`git diff` 直接 `fatal: bad object`。
+  > **amend 是日常操作，浅克隆是少数情况——把探活当成"健壮性装饰"是错的，它是必需路径。**
+
+  **门禁在 `UNVERIFIABLE` 时必须放行（exit 2 ≠ exit 1），并打印警告。**
+  否则用户 amend 一次就再也提交不了——那和 §3.1 那个死锁是同一类错误：
+  **有一个环境问题没有 in-band 出路时，门禁不能拦住提交。**
+  钩子的契约是 **"只有 exit 1 阻断"**；exit 2（无法判定）与 exit 3（生成失败）
+  都只警告不阻断。
 
 ## 4. `INDEX.md` 格式
 
