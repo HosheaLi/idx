@@ -156,56 +156,8 @@ type Source interface {
 > **`Files(rev)` 的 `rev` 是必需的**：`status` 要在 **HEAD** 上枚举才能发现
 > "本次提交新增、索引里还没有"的文件（`MISSING`）。若在 `idx.ID`（旧提交）上枚举，
 > 新增文件根本不在集合里，`MISSING` 恒为空。
-> `dir` backend 忽略 `rev`——它每次都遍历工作区。go
+> `dir` backend 忽略 `rev`——它每次都遍历工作区。
 // FileMeta 是覆盖集合里的一个条目（候选）。
-type FileMeta struct {
-    Path   string // 相对项目根
-    Size   int64  // 字节数；由 backend 免费提供（git 取自 ls-tree -l，dir 取自 stat）
-    Digest string // backend 定义的内容摘要：git 用 blob sha1，svn/dir 用 sha256
-}
-
-// Snapshot 是标记里那份断言的**完整内容**——身份 + 逐文件基线。
-//
-// 为什么不能只传一个 `id` 字符串：git 的 id 是 commit sha，可以反查 diff；
-// 但 `dir` 的 id 是**清单哈希**，哈希不可反查——
-// 它判断"哪些文件变了"必须依赖逐文件基线，而那些基线在 INDEX.md 里。
-// 早先的签名 `Changed(ctx, id string)` 对 dir backend **写不出来**。
-type Snapshot struct {
-    Kind      string            // "git" | "svn" | "dir"
-    ID        string            // 状态标识，写进标记的 src_id
-    Baselines map[string]string // 逐文件摘要（来自 INDEX.md 的条目头）
-}
-
-type Source interface {
-    Kind() string
-
-    // Snapshot 返回当前状态的完整快照。**只有 sync/build 需要调它**——
-    // status 用 Changed(snap) 即可，不必为算 Identity 而多遍历一遍。
-    Snapshot(ctx context.Context) (Snapshot, error)
-
-    // Files 返回覆盖集合候选（含体积与摘要，供 §9.1 的规则过滤）。
-    Files(ctx context.Context, snap Snapshot) ([]FileMeta, error)
-
-    // Changed 返回相对 snap 变化的路径（含未提交改动）。
-    // git：diff <snap.ID>   svn：diff -r <snap.ID>   dir：与 snap.Baselines 逐条比对
-    Changed(ctx context.Context, snap Snapshot) ([]string, error)
-
-    // CoveredBy 报告 snap 是否覆盖"最后一次提交/定稿的状态"——**门禁用的谓词**。
-    //
-    // ⚠️ 它的语义**按 backend 不同**，实现契约测试时要分开断言：
-    //   git/svn：**不碰工作区**。diff --quiet <idx.ID> HEAD（单项 9.4ms，不受 racy 影响）
-    //            → 改了文件但没提交，仍返回 true
-    //   dir    ：没有"提交"概念 → 等价于 Changed(snap) 为空
-    //            → 改了文件就返回 false
-    //
-    // 门禁必须用它而不是 Changed（§3.4）：用 Changed 会死锁（对 git/svn 而言）。
-    CoveredBy(ctx context.Context, snap Snapshot) (bool, error)
-
-    // Read 读取 snap 对应状态下某文件的内容。
-    // git：cat-file <snap.ID>:<path>   svn：cat -r <snap.ID>   dir：直接读工作区
-    Read(ctx context.Context, snap Snapshot, path string) ([]byte, error)
-}
-```
 
 | backend | `Identify` | `CoveredBy` | `Changed` | `Read` | 状态目录 |
 |---|---|---|---|---|
@@ -987,8 +939,8 @@ EXCLUDED     排除 27 个      ├ 超过体积上限 2 个（**是 .java**）�
 ├── internal/
 │   ├── source/              # Source 接缝（§3.0，见 docs/adr/0003）
 │   │   ├── gitrepo/         # backend: git（唯一调用 os/exec git 的地方）
-│   │   ├── dirsrc/          # backend: dir / 无 VCS（M3）——最高频场景
-│   │   └── svnrepo/         # backend: svn（M4）
+│   │   ├── dirsrc/          # backend: dir / 无 VCS（M1.5）——最高频场景
+│   │   └── svnrepo/         # backend: svn（M3）
 │   ├── statcache/           # 自建 stat 缓存（§3.2，ADR-0002）
 │   ├── indexfile/           # INDEX.md 标记与条目的解析 / 序列化（纯函数）
 │   ├── drift/               # 漂移检测
@@ -1002,7 +954,9 @@ EXCLUDED     排除 27 个      ├ 超过体积上限 2 个（**是 .java**）�
 
 M1 只实现 `source/gitrepo` / `indexfile` / `drift` / `statcache` 与
 `status`/`verify`/`read` 三个子命令。`entry` 与 `modelfile` 到 M2 才动。
-`source/dirsrc`（无 VCS）排 **M3**——它覆盖"我拿到一个项目、先让 agent 看懂它"这个最高频场景。
+`source/dirsrc`（无 VCS）排 **M1.5**——它覆盖"我拿到一个项目、先让 agent 看懂它"这个最高频场景；
+`idx build` 的最小写入路径必须与它同批（没有 build 就产不出 dir 的 `src_id`）。
+里程碑划分与完成判据见 [TESTING §5.1](TESTING.md)。
 
 > **`source` 这一层现在就要开出来，哪怕只有 git 一个实现。**
 > 见 [ADR-0003](docs/adr/0003-VCS-无关化.md)：用户明确要求不能强制先建 git 仓库，
