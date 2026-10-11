@@ -1,0 +1,85 @@
+{
+  "measured_at": "2026-10-11",
+  "target": "<redacted-path>",
+  "target_nature": "SVN 工作副本（非 git）；29,294 文件 / 1.7GB / 3,109 个 .java / 19 个 Maven 模块",
+  "scan": {
+    "root": "<redacted-path>",
+    "walk_seconds": 0.447,
+    "total_files": 29294,
+    "coverage_files": 4456,
+    "coverage_bytes": 41853783,
+    "excluded": {
+      "后缀不在白名单": 12066,
+      "VCS 元数据": 12718,
+      "超过体积上限": 54
+    },
+    "kept_by_ext": {
+      ".java": 3107,
+      ".js": 1262,
+      ".json": 69,
+      ".md": 13,
+      ".yml": 3,
+      ".ts": 1,
+      ".yaml": 1
+    }
+  },
+  "temp_git_repo": "按覆盖集合复制 4,456 文件 → git init（/tmp/idxreal_repo）",
+  "gitbench": {
+    "repo": "<redacted-path>",
+    "commit": "<redacted-sha>",
+    "tracked_files": 4456,
+    "worktree_predicate_ms_clean": 14.7,
+    "coverage_predicate_ms_clean": 10.9,
+    "dirty_worktree_predicate_nonempty": 1,
+    "dirty_coverage_predicate_rc": 0,
+    "deadlock_demo": "工作区谓词非空(会拦住) 而覆盖谓词 rc=0(放行)。若把工作区谓词接到门禁上：改代码→必然非空→拦住→sync 只能索引已存在的提交→标记不变→谓词仍非空→永久死锁",
+    "untracked_in_diff": [
+      "<redacted-path>"
+    ],
+    "untracked_via_ls_files": [
+      "NEW_UNTRACKED.java"
+    ],
+    "untracked_coverage_rc": 0,
+    "net_zero_clean": true,
+    "worktree_predicate_ms_dirty": 14.8,
+    "pathspec_dot_from_root": 1,
+    "pathspec_dot_from_subdir": 1,
+    "pathspec_colon_from_subdir": 1,
+    "clone_file_scheme_ok": false,
+    "clone_files": 4456,
+    "clone_predicate_rc": 0,
+    "status_after_gc_rc": 0,
+    "worktree_git_is_file": true,
+    "worktree_git_dir": "<redacted-path>",
+    "worktree_common_dir": "<redacted-path>"
+  },
+  "补充实测": {
+    "ls_tree_name_only_ms": 13.1,
+    "ls_tree_with_size_ms": 16.6,
+    "read_3_files_8KB_ms": 0.1,
+    "walk_only_29294_ms": 79,
+    "walk_to_candidates_ms": 296,
+    "candidates_read8KB_ms": 89,
+    "pathspec_dot_from_trunk": "<redacted-path>",
+    "pathspec_colon_from_trunk": "两个都看到",
+    "coverage_min_js": 150,
+    "coverage_vendor_pattern": 1351,
+    "coverage_after_vendor_exclude": 3104,
+    "oversize_whitelisted_ext": 54,
+    "oversize_java": [
+      "FileUtils.java（module_e）",
+      "LinkDetailServiceImpl.java（module_f）"
+    ]
+  },
+  "vendor_污染": {
+    "module_c": "1350/4456 = 30.3%",
+    "典型": [
+      "jquery.js",
+      "jquery-ui.min.js",
+      "gc.spread.sheets.*.min.js",
+      "pdf.js",
+      "codemirror",
+      "webuploader"
+    ]
+  }
+}

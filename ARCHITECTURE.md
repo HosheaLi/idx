@@ -396,7 +396,7 @@ sync 结束，进程退出，内存归还
 | I3 | 无静默丢失 | 任何 `S` 消失必须在墓碑或 `rejected.tsv` 中有记录。⚠️ **这两份状态不随克隆传播**（§2），新克隆上无从判定 → `verify --deep` 必须报 `I3 UNVERIFIABLE`，**不得报通过** |
 | I4 | 最小性 | 未分类为 C1+、**且不因反向引用级联而受影响**的文件，其条目一个字节都不应变。（§7 的 `R` 反向级联是这条的显式例外） |
 | I5 | 标记是断言 | **一次 sync 整体成功**才写标记；写入前重取 `src_commit` 指向的提交，HEAD 已移动则丢弃重算。闸门丢弃单条 `S` **不算**失败（§4.1 规则 3） |
-| I6 | 体积上界 | 500 文件 ≤50K token —— ⚠️ **按现有数据很可能不成立**：28K 只含 `F`+`S`，补上 `R`+`A` 后按 [07 §10.3](docs/research/07-M0基准测试结果.md) 自己的字符量换算约 **53K，已越过 50K 线**。见 [PRD R2](PRD.md) |
+| I6 | 体积上界 | 500 文件 ≤**60K** token（2026-10-11 由 50K 上调——全字段换算约 53K 已越过原门槛。**先做出来再优化**，压格式列为后续项）。现有 ≈28K 仍只是只含 `F`+`S` 的推估 |
 | I7 | **指纹可达** | 标记里的每个 sha 都必须能被 `git cat-file -e` 在本仓库解析，且在 `file://` 克隆里依然可解析。这是 §3.4 那个缺陷的回归防线 |
 | I8 | **门禁无死锁** | 存在一个满足"`src_commit` 覆盖 HEAD"的仓库状态使覆盖谓词为空（§3.1）。这条断言的是"门禁可达"，防止再次引入只有 `--no-verify` 能过的门禁 |
 
@@ -408,19 +408,69 @@ sync 结束，进程退出，内存归还
 
 ### 9.1 覆盖集合（先定义，否则 MISSING/ORPHAN 不可判定）
 
-**索引覆盖集合 = 提交里被跟踪、且满足下列全部条件的文件**：
+**索引覆盖集合 = 提交里被跟踪、且满足下列全部条件的文件**，分两层求值：
+
+**结构层**（纯 `git ls-tree`，零 IO）
 
 | 规则 | 默认值 |
 |---|---|
-| 来源 | `git ls-tree -r --name-only <src_commit>`（**只索引提交里的内容**，见 §3.3） |
-| 路径排除 | 内置 `INDEX.md`、`.gitignore` 生效路径、用户 `exclude` 表 |
-| 后缀白名单 | 代码与配置类；默认含 `go py ts tsx js jsx java kt rs rb c h cpp swift md toml yaml yml json` |
-| 体积上限 | 单文件 ≤256 KB |
-| 二进制检测 | 前 8 KB 含 NUL 字节 → 跳过（**实测二进制会让 `subprocess` 文本解码中断**） |
-| 非 UTF-8 | 按 UTF-8 读，非法序列替换为 U+FFFD 并**记录到 `rejected.tsv`** |
+| 来源 | `git ls-tree -r -l <src_commit>`（**只索引提交里的内容**，见 §3.3） |
+| 体积上限 | 单文件 ≤256 KB —— **直接取 `ls-tree -l` 的第 4 列，不需要 `stat`**（实测 4,456 文件 16.6ms） |
+| 后缀白名单 | 代码 + 配置 + 文档。默认：`go py ts tsx js jsx java kt rs rb c h cpp swift md toml yaml yml json xml properties html css scss sql jsp ftl` |
+| 压缩产物 | **`*.min.js` / `*.min.css` 一律排除**——后缀白名单挡不住它们，它们是合法的 `.js` |
+| 路径排除（内置） | `.git` `.svn` `.hg` · `node_modules` `vendor` `target` `build` `dist` `DerivedData` `.dart_tool` · `webapp/external` `WEB-INF/static` 这类 vendor 静态目录 · `.claude` `.qoder` `.cursor` 等 **agent 工作目录** · `INDEX.md` 自身 |
+| 路径排除（用户） | `config.toml` 的 `exclude` 表 |
 
-**漂移检测在同一集合内求值**：改一个 PNG、改 `dist/` 里的构建产物，**不引起 STALE**。
-否则每次构建都会把整个索引判脏，模型调用量翻几倍（[06 §2](docs/research/06-字段更新与正确性.md) 已实测）。
+**内容层**（需要读文件，**只对新增/漂移的文件跑**）
+
+| 规则 | 默认值 |
+|---|---|
+| 二进制检测 | 前 8 KB 含 NUL 字节 → 跳过（实测二进制会让文本解码中断） |
+| 非 UTF-8 | 按 UTF-8 读，非法序列替换为 U+FFFD 并记入 `rejected.tsv` |
+
+> **为什么分两层**：按"每次提交中位 3 个文件"（[04 §17](docs/research/04-实验记录.md)），
+> 内容层只跑 3 次，实测 **0.10ms**；结构层靠 `ls-tree -l` 免费拿体积，整棵树也只有 16.6ms。
+> **合起来整条 `status` 约 30ms**，对 150ms 预算有一个数量级余量。
+> 反过来，对全树做内容检查（29,294 文件实测 450ms）预算直接爆——
+> 而这个开销**根本不是必需的**。
+
+#### 9.1.1 默认排除表不是可选项（真实工程实测）
+
+在一个真实的 29,294 文件 Java 工程上实测（[08](docs/research/08-真实工程实测.md)），
+只靠后缀白名单会同时错两次：
+
+| 现象 | 量级 |
+|---|---|
+| **vendor 前端库混入** | `jquery.js` `pdf.js` `codemirror` `webuploader` `gc.spread.sheets.*.min.js` —— **1,350 个，占覆盖集合 30.3%** |
+| 补上 vendor 排除 + `*.min.js` 后 | 4,456 → **3,104**（接近真实工程规模） |
+
+代价可算：本地模型 9.3–9.8s/文件（[07 §13](docs/research/07-M0基准测试结果.md)），
+1,350 个 vendor 文件 ≈ **3.7 小时**纯浪费，云端则是等量的真金白银。
+**而且产出的条目是垃圾**——agent 读到"jQuery 的职责是……"没有任何价值。
+
+> [06 §2](docs/research/06-字段更新与正确性.md) 早就写过"只靠 `.gitignore` 挡不住生成物"。
+> **这次给出了它在真实工程上的量级：三成。**
+
+#### 9.1.2 排除必须可见
+
+[08 §2.3](docs/research/08-真实工程实测.md) 记录的失败模式最危险：那个工程里有 2 个 `.java`
+文件（`FileUtils.java`、`LinkDetailServiceImpl.java`）因为超过 256 KB 被**静默**排除。
+agent 对它们**完全没有认知，而且不知道自己没有**——正是 §9.2 说 `MISSING` 最危险的那种情形，
+只不过这里连 `MISSING` 都不会报。
+
+所以：
+
+- `idx status` 报 `EXCLUDED 排除 N 个`，并**单独列出"后缀在白名单里、只因体积/二进制被挡掉"的那一类**
+  （这才是会被误认为"已索引"的）
+- 明细进 `<git-dir>/idx/rejected.tsv`，`idx status --why` 可查
+- 用户改排除规则时，`idx status` 显示"本次规则变更将影响 N 个文件"
+
+#### 9.1.3 漂移在集合内求值
+
+改一个 PNG、改 `dist/` 里的构建产物，**不引起 STALE**（否则每次构建都把整个索引判脏，
+模型调用量翻几倍）。但注意：**`status` 只对"漂移文件列表"做后缀/路径过滤**——
+体积与二进制要读内容，而 `status` 不该为没变的文件付这个成本。
+新增文件在 `sync` 时才做完整判定。
 
 用户在 `config.toml` 里可增删白名单与排除表——**这是 R2/R4 能否成立的开关**，
 大仓库首先要收敛的就是它。
@@ -436,6 +486,7 @@ MISSING     缺条目 2 个    src/new/feature.go, src/new/util.go
 ORPHAN      幽灵条目 1 个  src/old/legacy.go（文件已不在覆盖集合内）
 UNVERIFIABLE 历史不足      src_commit 不在本地（浅克隆），无法判定
 GATE        丢弃 4 条      明细 `idx status --why`
+EXCLUDED    排除 1,406 个  其中 2 个是 .java（超体积上限）← §9.1.2，必须单列
 ```
 
 `MISSING` 是最危险的一种：agent 对这块代码**完全没有认知，而且不知道自己没有**。

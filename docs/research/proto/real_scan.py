@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""在真实大型工程上实测 R10 覆盖集合与 §3 漂移谓词。
+
+只读：不修改被测目录的任何文件。
+用法：
+    python3 real_scan.py scan <root>          # 覆盖集合实测（只读）
+    python3 real_scan.py build <root> <dest>  # 按覆盖集合把文件复制成 git 仓库
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+# ARCHITECTURE §9.1 的默认规则
+EXT_WHITELIST = {
+    ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".java", ".kt", ".rs", ".rb",
+    ".c", ".h", ".cpp", ".swift", ".md", ".toml", ".yaml", ".yml", ".json",
+}
+SIZE_CAP = 256 * 1024          # 单文件 ≤256 KB
+BINARY_PROBE = 8 * 1024        # 前 8 KB 含 NUL 视为二进制
+# VCS 元数据目录：不属于"代码"，且体量巨大
+VCS_DIRS = {".git", ".svn", ".hg", ".bzr", "CVS"}
+
+
+def classify(rel, full):
+    """返回 (是否进覆盖集合, 排除原因)。
+
+    rel 用于路径规则（VCS 目录判定），full 用于 IO——
+    两者必须分开：拿相对路径去 open 会全部失败，
+    而失败会被静默归入"读取失败"，表现为"覆盖集合为空"这种假结论。
+    """
+    base = os.path.basename(rel)
+    if base == "INDEX.md":
+        return False, "自产物"
+    parts = set(rel.split(os.sep))
+    if parts & VCS_DIRS:
+        return False, "VCS 元数据"
+    ext = os.path.splitext(base)[1].lower()
+    if ext not in EXT_WHITELIST:
+        return False, "后缀不在白名单"
+    try:
+        size = os.path.getsize(full)
+    except OSError:
+        return False, "读取失败"
+    if size > SIZE_CAP:
+        return False, "超过体积上限"
+    try:
+        with open(full, "rb") as f:
+            head = f.read(BINARY_PROBE)
+    except OSError:
+        return False, "读取失败"
+    if b"\x00" in head:
+        return False, "二进制"
+    return True, ""
+
+
+def scan(root):
+    t0 = time.perf_counter()
+    total = kept = 0
+    reasons = {}
+    kept_bytes = 0
+    kept_by_ext = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in filenames:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, root)
+            total += 1
+            ok, why = classify(rel, full)
+            if ok:
+                kept += 1
+                kept_bytes += os.path.getsize(full)
+                e = os.path.splitext(name)[1].lower()
+                kept_by_ext[e] = kept_by_ext.get(e, 0) + 1
+            else:
+                reasons[why] = reasons.get(why, 0) + 1
+    elapsed = time.perf_counter() - t0
+    return {
+        "root": root,
+        "walk_seconds": round(elapsed, 3),
+        "total_files": total,
+        "coverage_files": kept,
+        "coverage_bytes": kept_bytes,
+        "excluded": reasons,
+        "kept_by_ext": dict(sorted(kept_by_ext.items(), key=lambda kv: -kv[1])),
+    }
+
+
+def build(root, dest):
+    """按覆盖集合把文件复制到 dest（保留相对路径），用于建临时 git 仓库。"""
+    import shutil
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    copied = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in filenames:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, root)
+            ok, _ = classify(rel, full)
+            if not ok:
+                continue
+            out = os.path.join(dest, rel)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            shutil.copyfile(full, out)
+            copied += 1
+    return copied
+
+
+def sh(cwd, *args, check=True):
+    p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, errors="replace")
+    if check and p.returncode != 0:
+        raise RuntimeError(f"{' '.join(args)} → rc={p.returncode}\n{p.stderr[:400]}")
+    return p
+
+
+def timeit(fn, repeat=5):
+    """返回 (结果, 毫秒中位数)。"""
+    ts = []
+    out = None
+    for _ in range(repeat):
+        t = time.perf_counter()
+        out = fn()
+        ts.append((time.perf_counter() - t) * 1000)
+    ts.sort()
+    return out, round(ts[len(ts) // 2], 1)
+
+
+def gitbench(repo):
+    """在真实规模的仓库上实测 §3 的两个谓词与克隆/gc 行为。可重复执行。"""
+    import shutil
+    res = {"repo": repo}
+    git = lambda *a, **k: sh(repo, "git", "-c", "core.quotepath=false", *a, **k)
+
+    # 清理上次运行的产物，让脚本幂等
+    for stale in (repo + "_clone", repo + "_wt"):
+        if os.path.isdir(stale):
+            sh(repo, "git", "worktree", "remove", "--force", stale, check=False)
+            shutil.rmtree(stale, ignore_errors=True)
+    sh(repo, "git", "worktree", "prune", check=False)
+    sh(repo, "git", "branch", "-D", "advtest", check=False)
+    sh(repo, "git", "reset", "-q", check=False)
+    sh(repo, "git", "checkout", "-q", "--", ".", check=False)
+
+    base = git("rev-parse", "HEAD").stdout.strip()
+    res["commit"] = base
+    res["tracked_files"] = len(git("ls-files").stdout.splitlines())
+
+    # 谓词耗时（干净工作树）
+    _, ms = timeit(lambda: git("diff", "--name-only", base, "--", ":/",
+                               ":(exclude)INDEX.md").stdout)
+    res["worktree_predicate_ms_clean"] = ms
+    _, ms = timeit(lambda: git("diff", "--quiet", base, "HEAD", "--", ":/",
+                               ":(exclude)INDEX.md").returncode)
+    res["coverage_predicate_ms_clean"] = ms
+
+    # ---- 死锁复现：改一个文件 ----
+    victim = git("ls-files").stdout.splitlines()[0]
+    p = os.path.join(repo, victim)
+    orig = open(p, "rb").read()
+    with open(p, "a") as f:
+        f.write("\n// drift probe\n")
+    dirty_wt = git("diff", "--name-only", base, "--", ":/", ":(exclude)INDEX.md").stdout.split()
+    dirty_cov = git("diff", "--quiet", base, "HEAD", "--", ":/", ":(exclude)INDEX.md").returncode
+    res["dirty_worktree_predicate_nonempty"] = len(dirty_wt)
+    res["dirty_coverage_predicate_rc"] = dirty_cov  # 0 = 放行
+    res["deadlock_demo"] = (
+        "工作区谓词非空(会拦住) 而覆盖谓词 rc=0(放行)。"
+        "若把工作区谓词接到门禁上：改代码→必然非空→拦住→sync 只能索引已存在的提交"
+        "→标记不变→谓词仍非空→永久死锁")
+
+    # 未跟踪文件：只在 worktree 谓词里出现，不进覆盖谓词
+    untracked = os.path.join(repo, "NEW_UNTRACKED.java")
+    open(untracked, "w").write("class NewUntracked {}\n")
+    res["untracked_in_diff"] = git("diff", "--name-only", base, "--", ":/").stdout.split()
+    res["untracked_via_ls_files"] = git("ls-files", "--others", "--exclude-standard").stdout.split()
+    res["untracked_coverage_rc"] = git("diff", "--quiet", base, "HEAD", "--", ":/").returncode
+    os.remove(untracked)
+
+    # 净零回退
+    with open(p, "wb") as f:
+        f.write(orig)
+    res["net_zero_clean"] = git("diff", "--name-only", base, "--", ":/",
+                                ":(exclude)INDEX.md").stdout.strip() == ""
+
+    # 已脏场景的谓词耗时
+    with open(p, "a") as f:
+        f.write("\n// drift probe 2\n")
+    _, res["worktree_predicate_ms_dirty"] = timeit(
+        lambda: git("diff", "--name-only", base, "--", ":/").stdout)
+    with open(p, "wb") as f:
+        f.write(orig)
+
+    # 从子目录调用：. vs :/
+    sub = os.path.dirname(victim) or "."
+    with open(p, "a") as f:
+        f.write("\n// pathspec probe\n")
+    sh(repo, "git", "add", "-A")
+    res["pathspec_dot_from_root"] = len(
+        sh(repo, "git", "diff", "--cached", "--name-only", "HEAD", "--", ".").stdout.split())
+    res["pathspec_dot_from_subdir"] = len(
+        sh(os.path.join(repo, sub), "git", "diff", "--cached", "--name-only", "HEAD", "--", ".").stdout.split())
+    res["pathspec_colon_from_subdir"] = len(
+        sh(os.path.join(repo, sub), "git", "diff", "--cached", "--name-only", "HEAD", "--", ":/").stdout.split())
+    sh(repo, "git", "reset", "-q")
+    with open(p, "wb") as f:
+        f.write(orig)
+
+    # ---- 可达性：file:// 克隆 与 gc ----
+    cl = repo + "_clone"
+    sh("/tmp", "git", "clone", "-q", "file://" + repo, cl)
+    res["clone_file_scheme_ok"] = os.path.exists(os.path.join(cl, "ls-files"))
+    res["clone_files"] = len(sh(cl, "git", "ls-files").stdout.splitlines())
+    res["clone_predicate_rc"] = sh(cl, "git", "diff", "--quiet", base, "HEAD", "--", ":/").returncode
+    sh(repo, "git", "gc", "-q", "--prune=now")
+    res["status_after_gc_rc"] = git("diff", "--quiet", base, "HEAD", "--", ":/").returncode
+
+    # worktree
+    wt = repo + "_wt"
+    sh(repo, "git", "worktree", "add", "-q", "-f", wt, "-b", "advtest")
+    res["worktree_git_is_file"] = os.path.isfile(os.path.join(wt, ".git"))
+    res["worktree_git_dir"] = sh(wt, "git", "rev-parse", "--git-dir").stdout.strip()
+    res["worktree_common_dir"] = sh(wt, "git", "rev-parse", "--git-common-dir").stdout.strip()
+    return res
+
+
+def main():
+    if len(sys.argv) < 3:
+        print(__doc__)
+        return 2
+    if sys.argv[1] == "scan":
+        print(json.dumps(scan(sys.argv[2]), ensure_ascii=False, indent=2))
+        return 0
+    if sys.argv[1] == "build" and len(sys.argv) >= 4:
+        n = build(sys.argv[2], sys.argv[3])
+        print(json.dumps({"copied": n, "dest": sys.argv[3]}, ensure_ascii=False))
+        return 0
+    if sys.argv[1] == "gitbench":
+        print(json.dumps(gitbench(sys.argv[2]), ensure_ascii=False, indent=2))
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
