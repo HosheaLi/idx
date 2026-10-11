@@ -36,6 +36,7 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 | [TESTING.md](TESTING.md) | 怎么测：TDD 循环、seam 定义、切片计划 |
 | [CONTEXT.md](CONTEXT.md) | 术语表——**含已废弃的说法，看到就改** |
 | [docs/research/](docs/research/) | 调研档案（冻结）。想知道"某个数字怎么测出来的"读它 |
+| [docs/adr/](docs/adr/) | 架构决策记录。**想知道"为什么不是另一个方案"读它** |
 
 ## 仓库结构
 
@@ -60,18 +61,23 @@ gofmt -l .               # 格式检查
 
 改动走 TDD：RED → FAIL → GREEN → PASS → IMPROVE → Verify。完整流程与 seam 定义见 [TESTING.md](TESTING.md)。
 
-**环境要求**：Go 1.26+，以及 **git ≥ 2.30**（漂移检测全部走 git plumbing，这是唯一的外部依赖）。
+**环境要求**：Go 1.26+，以及 **git ≥ 2.30**（漂移检测目前全部走 git plumbing）。
+
+> ⚠️ **"必须有 git"是当前实现的限制，不是产品定位。**
+> 这个项目本质上是"给一棵文件树建索引"，[ADR-0003](docs/adr/0003-VCS-无关化.md) 已确认
+> 要抽出 `Source` 接缝，支持 **SVN** 与**完全无版本控制**的目录
+> （无 VCS 的漂移检测实测：热路径 25ms / 冷路径 162ms，可行）。
 
 ## 许可证
 
-[FSL-1.1-MIT](LICENSE)（Functional Source License，发布满两年后自动转为 MIT）。
+[Apache License 2.0](LICENSE)（`LICENSE` 与 Apache 官方文本**逐字节一致**）。
+版权声明见 [NOTICE](NOTICE)：`Copyright 2026 HosheaLi`。
 
-> ⚠️ **这不是 OSI 认可的开源许可证，而是"源码可得"（source-available）。**
-> 它允许内部使用、非商业教育、非商业研究，以及为客户提供专业服务；
-> **限制的是"把本软件做成与本软件功能相同或实质相似的商业产品/服务"**。
-> 选它是因为参考的 aoci-code 用的就是这个（见 [docs/research/01 §6](docs/research/01-aoci项目调研.md)）。
-> **若你希望它是严格意义上的开源项目，应改用 MIT / Apache-2.0**——这是一行文件替换的事，
-> 但必须现在决定，改了之后再换会对早期使用者造成困扰。
+> **为什么从 FSL-1.1-MIT 换成 Apache-2.0**（2026-10-11 决策）：
+> FSL 是"源码可得"（source-available）而非 OSI 认可的开源许可证，
+> 它限制"把本软件做成功能相同或实质相似的商业产品"。本项目定位是**开发者自用的本地工具**，
+> 不是要挡住竞品的商业产品——那个限制带来的摩擦（企业法务要额外评审、发行版不收录、
+> 用户不敢用）**大于它挡住的东西**。Apache-2.0 附带明确的专利授权，对贡献者更友好。
 
 ## 为什么用 Go
 

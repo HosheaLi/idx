@@ -613,7 +613,8 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 ├── go.mod
 ├── cmd/idx/main.go          # 只做参数解析与依赖装配
 ├── internal/
-│   ├── gitrepo/             # 唯一调用 os/exec git 的地方（seam）
+│   ├── source/              # Source 接缝（见 docs/adr/0003）
+│   │   └── gitrepo/         # 第一个实现：唯一调用 os/exec git 的地方
 │   ├── indexfile/           # INDEX.md 标记与条目的解析 / 序列化（纯函数）
 │   ├── drift/               # 漂移检测
 │   ├── entry/               # 条目模型 + 三条闸门（纯函数）
@@ -624,8 +625,14 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 └── README.md
 ```
 
-M1 只实现 `gitrepo` / `indexfile` / `drift` 与 `status`/`verify`/`read` 三个子命令。
+M1 只实现 `source/gitrepo` / `indexfile` / `drift` 与 `status`/`verify`/`read` 三个子命令。
 `entry` 与 `modelfile` 到 M2 才动。
+
+> **`source` 这一层现在就要开出来，哪怕只有 git 一个实现。**
+> 见 [ADR-0003](docs/adr/0003-VCS-无关化.md)：用户明确要求不能强制先建 git 仓库，
+> 而 `dir`（无 VCS）backend 实测可行（热 25ms / 冷 162ms）。
+> 接口先立住，避免以后重写——**这是本项目唯一一处"先抽象、后实现"的例外**，
+> 理由是它已经有一个具体的、被实测验证过的第二个实现者。
 
 ## 11. 有意不做的事
 
