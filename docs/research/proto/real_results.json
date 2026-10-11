@@ -69,17 +69,23 @@
     "oversize_java": [
       "FileUtils.java（module_e）",
       "LinkDetailServiceImpl.java（module_f）"
-    ]
+    ],
+    "end_to_end_status_p50_ms": 48.4,
+    "end_to_end_status_p95_ms": 49.5,
+    "git_process_spawn_ms": 9.45,
+    "ls_tree_l_gitlink_size_field": "-（非数字，按整数解析会失败）",
+    "ls_tree_separator": "metadata 与 path 之间是 TAB，metadata 内部是空格"
   },
-  "vendor_污染": {
-    "module_c": "1350/4456 = 30.3%",
-    "典型": [
-      "jquery.js",
-      "jquery-ui.min.js",
-      "gc.spread.sheets.*.min.js",
-      "pdf.js",
-      "codemirror",
-      "webuploader"
-    ]
+  "vendor_污染_修正": {
+    "说明": "第一版用粗粒度路径模式得出 30.3%，逐个核对后证明该模式误杀工程自有代码；以下为修正值",
+    "疑似自有代码": 3781,
+    "第三方库按名字": 518,
+    "压缩产物": 150,
+    "external目录": 7,
+    "该排除合计": 668,
+    "该排除占比": "15.0%",
+    "错误模式的误杀数": 877,
+    "其中工程自有JS": 811,
+    "结论": "不能按静态目录名排除 vendor；误杀代价远大于漏收"
   }
 }
