@@ -8,9 +8,10 @@
 ## 1. 命令面
 
 ```
-idx status  [--repo P] [--json] [--why] [--excluded]
+idx status  [--repo P] [--json] [--why] [--excluded] [--worktree]
                                         漂移报告（零模型）；--why 出闸门丢弃明细，
-                                        --excluded 出排除明细（§9.1.2）
+                                        --excluded 出排除明细（§9.1.2），
+                                        --worktree 额外比对工作区（§3.4，可能慢）
 idx read    [--repo P] <path>...         读条目：新鲜度先于内容输出
 idx verify  [--repo P] [--quiet]         门禁语义：有漂移 exit 1（可进 pre-commit）
 idx sync    [--repo P] [--all] [--rev R] 增量：只处理漂移文件；--rev 指定要索引的提交
@@ -24,11 +25,17 @@ idx cache   gc | stat
 
 | 层 | 命令 | 模型 | 网络 | 成本 |
 |---|---|---|---|---|
-| 确定性 | `status` `verify` `read` `repos` | ❌ | ❌ | 数十毫秒 |
+| 确定性 | `status` `verify` `read` `repos` | ❌ | ❌ | git 覆盖谓词 **9.5ms**；`--worktree` 25–162ms（§3.2） |
 | 生成 | `sync` `build` | ✅ | 视 provider | 秒级 |
 | 接入 | `init` + 钩子 | ❌ | ❌ | 一次性 |
 
 **只有生成层花钱。** 门禁、读取、状态检查全部落在确定性层——这是 R4/R8 成立的前提。
+
+> **确定性层对仓库只读。** 包括不写 `.git/index`——因此自建 stat 缓存（§3.2）。
+> 这条性质在门禁场景下值钱：一个会写 git 内部文件的 pre-commit 钩子，出错时更难解释。
+>
+> **钩子只对 git / svn backend 存在**——无 VCS 就没有"提交"这个动作，也就没有可挂载的时机。
+> `dir` backend 下 `verify` 仍可用（进 CI / Makefile），但没有门禁语义。
 
 > **命令面里没有自动提交。** 早期草案有 `--auto=off|commit|push`，已删除：
 > 它与 [PRD R5](PRD.md)（不产生任何 commit）、R8（钩子只读）、§6 非目标直接冲突。
@@ -45,55 +52,170 @@ idx cache   gc | stat
 ## 2. 状态布局
 
 ```
-<repo>/
-├── AGENTS.md       # 一行指针（缺失则创建，存在则追加，幂等）
-├── INDEX.md        # 索引本体，进 Git
-└── <git-dir>/idx/  # 全部本地状态；天然不进 Git，无需 .gitignore
-    ├── lock        # 串行化
-    └── rejected.tsv # 被闸门丢弃的条目（原因可查）
+<root>/
+├── AGENTS.md         # 一行指针（缺失则创建，存在则追加，幂等）
+├── INDEX.md          # 索引本体 —— 唯一的正确性来源，随代码走
+└── <状态目录>/        # 全部本地状态；按 backend 解析（见下）
+    ├── lock          # 串行化
+    ├── stat.tsv      # 自建 stat 缓存（§3.2）
+    └── rejected.tsv  # 被闸门丢弃的条目（原因可查）
 
-<git-common-dir>/idx/
-└── retired.tsv     # 已退役的 S 约束墓碑
+<状态目录>/retired.tsv   # 已退役的 S 约束墓碑
 
-~/.cache/idx/       # 全局内容寻址缓存，跨仓库跨克隆共享
+~/.cache/idx/         # 全局内容寻址缓存，跨仓库跨克隆共享
     └── <sha256(内容+prompt版本+模型id)>.json
 
 ~/.config/idx/config.toml   # 仓库清单 + 模型配置
 ```
 
-**本地状态放 git 目录而不是仓库里的点文件**：git 目录天然被忽略、不随克隆传播、不进 `git clean`。
-丢掉它只损失缓存与墓碑，不损失正确性——**正确性的唯一来源是 `INDEX.md` 的标记**。
+### 2.1 状态目录怎么解析
 
-> ⚠️ **路径必须用 `git rev-parse --git-dir` / `--git-common-dir` 解析，不能硬编码 `.git/`。**
-> 在 `git worktree` 和 submodule 里 `.git` 是一个**文件**（内容是 `gitdir: …`），
-> `mkdir -p .git/idx` 会直接报 `mkdir: .git: Not a directory`。
->
-> 分工：`lock` 与 `rejected.tsv` 是 per-worktree 的（放 `--git-dir`）；
-> `retired.tsv` 必须放 `--git-common-dir`——墓碑的职责是"防止模型反复重新发明同一条错约束"，
-> 放在 per-worktree 会让同一条错约束在每个 worktree 上重新长出来。
-> 钩子同理装在 common dir（实测 `git worktree` 的提交执行的是 common dir 的钩子）。
+**不能硬编码 `.git/`**——它只在 git 仓库里存在，而且在 worktree/submodule 里
+`.git` 是一个**文件**（内容是 `gitdir: …`），`mkdir -p .git/idx` 会直接报
+`mkdir: .git: Not a directory`（实测）。
 
-## 3. 漂移检测：内容比对，不依赖对象可达性
+| backend | 状态目录 | 怎么解析 |
+|---|---|---|
+| git | `<git-dir>/idx/` | `git rev-parse --git-dir`（**per-worktree**） |
+| svn | `<wc>/.svn/idx/` | 向上找 `.svn/` 目录（SVN 1.7+ 只在 WC 根有一份） |
+| dir | `<root>/.idx/` | 项目根下的点目录 |
 
-### 3.1 两个谓词，两个消费者——绝不能混用
+**git 下的分工**（同一个坑的两种后果）：
+
+- `lock` / `stat.tsv` / `rejected.tsv` 放 **`--git-dir`**（per-worktree）
+- `retired.tsv` 放 **`--git-common-dir`**——墓碑的职责是"防止模型反复重新发明同一条错约束"，
+  放 per-worktree 会让同一条错约束在每个 worktree 上重新长出来
+- 钩子同理装在 common dir（实测 `git worktree` 的提交执行的是 common dir 的钩子）
+
+> `dir` backend 的 `.idx/` 是项目根下的**可见目录**。这是无 VCS 场景的必然代价；
+> `idx init` 会在存在 `.gitignore` 时自动加一行。
+
+**丢掉状态目录只损失缓存与墓碑，不损失正确性**——正确性的唯一来源是 `INDEX.md` 的标记与摘要。
+
+## 3. 数据源抽象与漂移检测
+
+### 3.0 `Source`：索引对"被索引对象"的全部依赖
+
+这个项目本质上是**给一棵文件树建索引**——版本控制只是漂移检测的一种实现方式。
+用户明确要求："我拿到一个项目文件，它没有 git 也没有 svn 怎么办？
+不能强制要求必须先建立 git 仓库。"
+
+所以核心依赖抽象成一个接口（决策与实测见 [ADR-0003](docs/adr/0003-VCS-无关化.md)）：
+
+```go
+type Source interface {
+    Kind() string                                          // "git" | "svn" | "dir"
+    Identity(ctx context.Context) (string, error)           // 当前状态的标识，写进标记
+    Files(ctx context.Context, id string) ([]FileMeta, error) // 覆盖集合候选
+    Changed(ctx context.Context, id string) ([]string, error) // 自 id 以来变化的路径
+    Read(ctx context.Context, id, path string) ([]byte, error) // 读内容
+}
+```
+
+| backend | `Identity` | `Changed` | `Read` | 状态目录 |
+|---|---|---|---|---|
+| **git** | commit sha | `git diff --name-only <sha>` | `git cat-file` | `<git-dir>/idx/` |
+| **svn** | revision 号 | `svn status -q` + 摘要比对 | 工作区文件 | `<wc>/.svn/idx/` |
+| **dir**（无 VCS） | 清单 sha256 | **摘要比对**（§3.3） | 工作区文件 | `<root>/.idx/` |
+
+> **`dir` 是三个里最重要的**——它覆盖"我拿到一个项目、先让 agent 看懂它"这个最高频场景。
+
+**git 真正提供的不是"版本控制"，而是一个廉价、跨副本稳定、内容寻址的"身份"。**
+这才是它 9.5ms 的来源。没有它，就得付内容哈希的成本（实测见 §3.6）。
+
+### 3.1 身份必须是"源的函数"，且**任何副本上都能重算**
+
+标记里写的那个标识，要满足两条：
+
+| 要求 | 为什么 |
+|---|---|
+| 是**源的函数**（同一状态重算一百次相同） | 含时间戳 → 每次重跑都变字节 → 实测直接导致无限提交循环（[04 §12](docs/research/04-实验记录.md)） |
+| **任何副本上都能独立重算**（I7′） | 否则换个机器/克隆就读不懂自己的索引 |
+
+I7′ 是 I7 的一般化。I7 原来写的是"不许存不可达的 git 对象"——那是针对 git 的补丁；
+改成"指纹必须可重算"之后，它同时管住三种 backend，
+**并且能自动否掉当初那个 `git write-tree` 树对象的设计**（那个对象在别的机器上重算不出来）。
+
+### 3.2 自建 stat 缓存（[ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md) 决策 C）
+
+**为什么要自建**：`git clone` / `git checkout` 后工作区 mtime == `.git/index` mtime，
+git 判定为 **racy**，无法信任 stat 缓存 → 每次 `git diff` 都重算内容哈希，
+且**不写 `.git/index` 就永不自愈**。实测工作区谓词慢 3.6–13.2×（6,616 文件 17.9→64.7ms；
+16,566 文件 34.0→**447.3ms**）。
+
+**决策**：`idx` 自己维护 `<状态目录>/stat.tsv`，**不碰 `.git/index`**。
 
 ```
-覆盖谓词   git diff --quiet <src_commit> HEAD -- <覆盖集合> ':(exclude)INDEX.md'
-           ├─ 消费者：门禁 idx verify
-           └─ 问的是：索引覆盖到"最后一次提交"了吗？
+<sha 摘要>	<字节数>	<mtime 纳秒>	<路径>
+```
 
-工作区谓词 git diff --name-only <src_commit> -- <覆盖集合> ':(exclude)INDEX.md'
-           ├─ 消费者：idx status / idx read
+| 路径 | 条件 | 成本（实测，178MB 树） |
+|---|---|---|
+| **热** | `(size, mtime)` 与缓存一致 → 跳过哈希 | **25ms** |
+| **冷** | 缓存缺失 / mtime 变 / `(size,mtime)` 变 → 重算摘要 | **162ms** |
+
+**为什么不用 `git update-index --refresh`**（它是 racy 的直接解药，447→17.9ms）：
+
+- 它**写 `.git/index`**，而 `idx` 对仓库应当是**只读**的——这条在门禁场景下值钱：
+  一个会写 git 内部文件的 pre-commit 钩子，出错时更难解释
+- 它与用户的 `git add` / IDE 的 git 集成**竞争 index 锁**，而失败点就在**用户的提交路径附近**
+- 一个叫 `status` 的命令不该写东西
+
+**自建缓存的额外好处**：冷路径比 git 的 racy 路径**快 2.8 倍**（162ms vs 447ms）——
+因为我们顺序读文件，而 git 要按偏移去读 pack 里的对象；而且它**后端无关**，
+`dir` backend 用的是同一个机制。
+
+> 缓存的正确性责任在 `idx` 这边，所以规则要写死：
+> **缓存只用于证伪（跳过哈希），不用于证明。** 摘要仍以 §3.3 的基线为准；
+> 缓存丢失只会变慢，不会给出错误结论。
+
+### 3.3 每条目摘要：可移植的基线
+
+漂移检测要回答"相对什么变了"。基线放哪里有两个选择
+（分析见 [ADR-0003 §4](docs/adr/0003-VCS-无关化.md)）：
+
+| 位置 | 优点 | 缺点 |
+|---|---|---|
+| **`INDEX.md` 里**（每条目头带短摘要） | **随索引走**——复制目录、打包、发邮件都不丢 | +13 字节/条目 |
+| 旁挂状态文件 | INDEX.md 保持干净 | **复制目录就丢**，"自我证明新鲜度"退化成"本机刚好有缓存才行" |
+
+**选 `INDEX.md`**。理由是这个项目最初的产品命题：
+*索引住在项目里，跟代码一起走，读它的人不必信任任何人*。
+
+```markdown
+## src/auth/session.go 8f4b2c1d9e0a
+F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
+```
+
+- **12 个十六进制字符**（48 位）。500 文件的生日碰撞概率 ≈ 500²/2⁴⁹ ≈ **4.4×10⁻¹⁰**
+- 成本：500 文件 ≈ +6.5KB ≈ **+3.3K token**（100K 预算的 3.3%）
+- 摘要算法由 backend 决定，`src_kind` 说明用哪种：
+  **git 用 blob sha1**（`ls-tree -l` 免费给出）；**svn/dir 用内容 sha256**
+- 人工编辑 `INDEX.md` 改坏了摘要 → 该文件判为"已变"，会重跑一次生成。**不会静默出错**
+
+> **摘要同时修掉了 racy git 的冷路径**：全新克隆没有本地 stat 缓存，
+> 但有 `INDEX.md` 里的基线——比较当前摘要与基线即可，162ms；
+> 而不比基线、去问 git 的话是 447ms。
+
+### 3.4 两个谓词，两个消费者——绝不能混用
+
+```
+覆盖谓词   Source.Changed(基线) ∩ 已提交范围
+           ├─ 消费者：门禁 idx verify
+           └─ 问的是：索引覆盖到"最后一次提交/快照"了吗？
+
+工作区谓词 全部差异（含未提交改动）
+           ├─ 消费者：idx status --worktree / idx read
            └─ 问的是：索引相对当前工作区差多少？
 ```
 
 **门禁必须用覆盖谓词。** 用工作区谓词会**死锁**：
 
-1. `src_commit == HEAD`，工作树干净 → 谓词为空，放行
-2. 开发者改代码 → 工作区必然领先 `src_commit` → 谓词非空 → 拦住
+1. 基线 == 当前提交，工作树干净 → 谓词为空，放行
+2. 开发者改代码 → 工作区必然领先基线 → 谓词非空 → 拦住
 3. 跑 `idx sync` → 但 sync 只索引**已存在的提交**，产不出描述"尚未产生的那个提交"的标记
-   → `src_commit` 不变 → 谓词**依然非空**
-4. 回到 3，永远出不去。**唯一出路是 `--no-verify`**——门禁从保障变成障碍
+   → 基线不变 → 谓词**依然非空**
+4. 回到 3，永远出不去。**唯一出路是 `--no-verify`**
 
 （实测：`git diff --name-only <C1> -- . ':(exclude)INDEX.md'` 在"改文件+add"后返回 `a.go`，
 跑完 sync 后仍然返回 `a.go`。）
@@ -101,32 +223,21 @@ idx cache   gc | stat
 覆盖谓词是**提交↔提交**比对，两端都可达、不碰工作区、不受暂存区状态影响，因此没有这个死锁。
 
 **代价必须说清楚**：门禁放行后，索引相对**刚产生的那个提交**必然落后一次提交。
-这是"不阻断正常提交"与"索引尽量新"之间的必然后果，不是缺陷——
+这是"不阻断正常提交"与"索引尽量新"之间的必然后果——
 下一次提交时覆盖谓词就会变非空并要求 `idx sync`。
-所以 [PRD R8](PRD.md) 的"最坏陈旧 = 未提交改动量"应读作**最坏陈旧 = 一次提交 + 未提交改动量**。
 
-### 3.2 未跟踪文件算 MISSING，不算漂移
+**在 `dir` backend 下没有"提交"这个概念**，覆盖谓词退化为"摘要是否全部一致"，
+成本等于 §3.2 的冷/热路径。**无 VCS 也就没有钩子**，所以 R8 的门禁只对 git/svn 有意义。
 
-`git ls-files --others --exclude-standard` 的结果**只进 `MISSING`，不进 `STALE`**。
+### 3.5 未跟踪文件算 MISSING，不算漂移
 
-理由：未跟踪文件不属于任何提交，而 `sync` 只读提交里的 blob——它**永远不可能**覆盖到未跟踪文件。
+未跟踪文件不属于任何提交，而 `sync` 只读提交里的内容——它**永远不可能**覆盖到未跟踪文件。
 把它算作漂移就等于永久 STALE，且没有任何操作能消除。
 它确实是"索引没覆盖"，所以报 `MISSING` 是对的；但它不是"索引过期"。
 
-### 3.3 索引覆盖的是一个**提交**，不是工作树
+> `dir` backend 下没有"跟踪"的概念，全部文件都是候选，此条不适用。
 
-`idx sync` / `idx build` **读取的是提交里的 blob（`git cat-file`），不是工作树上的文件**。
-所以索引断言的永远是"某个提交的代码状态"。
-
-副作用是好的：**`sync` 成了提交的纯函数**。同一个提交重跑一百次产出字节相同，
-内容寻址缓存的键可以直接用 blob sha（见 §5.4）。
-
-> ⚠️ **路径一律用 `:/`，不要用 `.`。** `.` 是相对**当前工作目录**的，
-> 从子目录调用会静默漏报目录外的改动（实测：在 `src/` 下跑，`docs/b.md` 的改动完全不出现）。
-> `:/` 锚定仓库根。`--repo` 缺省时 idx 从当前目录向上找仓库根，但 git 子进程的 cwd 未必是仓库根——
-> 这个坑只在"从子目录调用"时暴露，而单元测试默认都在根目录跑。
-
-### 3.4 为什么不用「工作树临时树对象」
+### 3.6 为什么不用「工作树临时树对象」（历史教训，勿重蹈）
 
 早期设计是：脏工作树 → 写进临时 index → `git write-tree` → 拿那个 tree oid 存进标记。
 **实测证明这条路是错的**，而且错得很隐蔽：
@@ -138,58 +249,59 @@ idx cache   gc | stat
 | `git clone file://`（等价网络克隆）后 | **`fatal: bad object`，exit 128** |
 | 源仓库 `git gc --prune=now` 后 | **同样 `fatal: bad object`** |
 
-根因：`write-tree` 出来的树不被任何 commit 引用，因而不随克隆传输、`gc.pruneExpire`（默认 2 周）
-之后本地也被清掉。**每个从 GitHub 克隆这个仓库的人都会拿到一个 `idx status` 直接崩、
-且 pre-commit 永久挡住所有提交的仓库。**
+根因：`write-tree` 出来的树不被任何 commit 引用，因而不随克隆传输、
+`gc.pruneExpire`（默认 2 周）之后本地也被清掉。
 
-> **硬规则：标记里只能出现可达对象（commit / tag）。绝不能存任何需要"本机刚好还在"的 oid。**
+> **这就是 I7′ 的由来。** 不是"git 对象不可靠"，而是**任何"别处算不出来"的标识都不可靠**。
+> 同一个坑在 `dir` backend 下会以别的形式出现（比如存一个本机自增的序号），
+> 而 I7′ 能挡住它。
 
-被否掉的替代方案——在标记里存 `sha256(逐文件 sha)` 清单：能在任意克隆上重算，但每个条目要多存
-一个摘要，500 文件约 +2.3K token（占预算 8%），且要自己实现一遍过滤/换行符归一。
-在"索引覆盖提交"这个语义下它不必要，**记在这里是为了下次有人想走这条路时知道代价**。
+### 3.7 实测
 
-### 3.5 实测（[04 §13](docs/research/04-实验记录.md)、[05 §2](docs/research/05-实施方式.md)）
+**谓词与漂移**（[08](docs/research/08-真实工程实测.md)）：
+
+| 场景 | 成本 |
+|---|---|
+| 覆盖谓词（git，提交↔提交） | **9.5ms，不随规模变** |
+| 工作区谓词（git，正常） | 17.9ms（6,616 文件）/ 34.0ms（16,566） |
+| 工作区谓词（git，**clone 后 racy**） | 64.7ms / **447.3ms** |
+| **自建缓存热路径** | **25ms** |
+| **自建缓存冷路径（全量 sha256，178MB）** | **162ms** |
 
 | 场景 | 结果 | 耗时 |
 |---|---|---|
 | 2000 文件，工作树干净 | CLEAN | 29ms |
-| 2000 文件，改 1 个文件 | 精确报出 | 70–95ms ⚠️ 走的是已作废的临时 index 路径，需按 §3.3 复测 |
-| 全新克隆 | CLEAN，零模型调用 | 25ms ⚠️ 用的是 `--local`，见下 |
 | 改了又改回（净变化为零） | CLEAN，无误报 | 39ms |
-| 未提交的工作树改动 | 能检出 | 42ms |
-
-> ⚠️ 上表"全新克隆"当初用的是 `git clone --local`，它硬链**全部**对象、包括不可达对象，
-> 因此掩盖了 §3.4 的缺陷。**R4 的验收必须用 `file://` 或真远端克隆重测。**
+| 全新克隆 | CLEAN，零模型调用 | 25ms |
 
 三个实现要点：
 
 - **用内容比对，不用提交列表比对**——后者在"改了又改回"时误报
-- `git` 必须带 `-c core.quotepath=false`，否则非 ASCII 路径被转义成 `\345\233\276...`
-- **`src_commit` 可能不在本地**。先用 `git cat-file -e <sha>^{commit}` 探活，
-  缺失时输出 `UNVERIFIABLE` 并提示 `请运行 idx sync 重建索引`。
+- `git` 必须带 `-c core.quotepath=false`，否则非 ASCII 路径被转义成
+  `\345\233\276...`（真实工程里恰好有中文文件名）
+- **标识可能不在本地**（`git clone --depth=1`，或 **`git commit --amend` 后 gc**）。
+  先用 `git cat-file -e <sha>^{commit}` 探活，缺失时输出 `UNVERIFIABLE`
+  并提示 `请运行 idx sync 重建索引`。
 
-  > ⚠️ **主因不是浅克隆，是 amend / rebase。** 实测：`idx sync` 记下 `src_commit = C2` 后，
-  > 一次普通的 `git commit --amend`（比如改提交信息）就让 C2 不被任何 ref 引用，
-  > `git gc` 之后对象彻底消失，`git diff` 直接 `fatal: bad object`。
-  > **amend 是日常操作，浅克隆是少数情况——把探活当成"健壮性装饰"是错的，它是必需路径。**
-
-  **门禁在 `UNVERIFIABLE` 时必须放行（exit 2 ≠ exit 1），并打印警告。**
-  否则用户 amend 一次就再也提交不了——那和 §3.1 那个死锁是同一类错误：
-  **有一个环境问题没有 in-band 出路时，门禁不能拦住提交。**
-  钩子的契约是 **"只有 exit 1 阻断"**；exit 2（无法判定）与 exit 3（生成失败）
-  都只警告不阻断。
+  > ⚠️ **主因不是浅克隆，是 amend / rebase。** 实测：一次普通的
+  > `git commit --amend -m "改个提交信息"` 就让基线提交不被任何 ref 引用，
+  > `git gc` 之后对象彻底消失。**amend 是日常操作，浅克隆是少数情况。**
+  >
+  > **门禁在 `UNVERIFIABLE` 时必须放行（exit 2 ≠ exit 1）**，否则用户 amend 一次
+  > 就再也提交不了——和 §3.4 那个死锁是同一类错误：
+  > **一个没有 in-band 出路的环境问题，不能拦住提交。**
 
 ## 4. `INDEX.md` 格式
 
 ```markdown
 # 代码索引
 
-<!-- idx-state: {"v":2,"src_commit":"<commit sha>","model":"deepseek-flash","prompt":"v2"} -->
+<!-- idx-state: {"v":3,"src_kind":"git","src_id":"<commit sha>","model":"deepseek-flash","prompt":"v2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
-> 或先跑 `idx status`。若 `src_commit` 不等于 `git rev-parse HEAD`，索引可能已过期。
+> 或先跑 `idx status`。
 
-## src/auth/session.go
+## src/auth/session.go 8f4b2c1d9e0a
 F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 R: src/auth/token.go, src/store/redis.go, [[src/api/middleware.go]]
 A: Issue(userID string) (Token, error); Verify(t string) (Session, error)
@@ -201,13 +313,20 @@ S?: Redis key 前缀改动会同时影响 api/middleware.go 的登出逻辑 @key
 
 | 字段 | 用途 |
 |---|---|
-| `src_commit` | **漂移检测的唯一依据**（见 §3）；同时也是防线①——任何读取方拿它跟 `git rev-parse HEAD` 一比就知道要不要细查，**不需要 idx 二进制** |
+| `src_kind` | `"git"` / `"svn"` / `"dir"`——决定 `src_id` 与每条目摘要怎么解释 |
+| `src_id` | **漂移检测的唯一依据**（见 §3）；同时是防线①——读取方拿它跟当前状态一比就知道要不要细查，**不需要 idx 二进制** |
 | `model` / `prompt` | 换模型或改 prompt 后整份索引判为过期，无需额外状态 |
+
+> `v2` 的字段名是 `src_id`。改成 `src_kind` + `src_id` 是
+> [ADR-0003](docs/adr/0003-VCS-无关化.md) 的直接结果：无 VCS 时没有"commit"可言。
+> **v2 标记在 v3 下判为"无法识别"并要求重建**（不猜着读）。
 
 **三条硬规则：**
 
-1. **标记里只能出现可达对象。** 只能存 commit/tag 的 sha；**绝不存 tree oid 或任何"本机刚好还在"的对象**。
-   理由与实测见 §3.4——存 tree oid 会让每个克隆者拿到一个崩掉的 `idx status`。
+1. **`src_id` 必须是"任何副本上都能独立重算"的值**（I7′，见 §3.1）。
+   git 用 commit sha；svn 用 revision；dir 用清单 sha256。
+   **绝不存 tree oid、本机序号、绝对路径或任何"别处算不出来"的东西**——
+   理由与实测见 §3.6。
 2. **标记里绝不能出现运行时刻的时间戳。** 写 `生成于 <now>` 会让每次重跑都变字节，
    实测直接导致无限提交循环（[04 §12](docs/research/04-实验记录.md) 的循环矩阵）。
    写 `基于提交 abc1234` 是安全的——它是**源的函数**，同一个提交重跑一百次字节相同。
@@ -215,11 +334,11 @@ S?: Redis key 前缀改动会同时影响 api/middleware.go 的登出逻辑 @key
 
    | 情况 | 标记 |
    |---|---|
-   | 全部文件都生成了条目（**闸门丢弃个别 `S` 不算失败**，见 §6） | 写入新 `src_commit` |
+   | 全部文件都生成了条目（**闸门丢弃个别 `S` 不算失败**，见 §6） | 写入新 `src_id` |
    | 进程中断 / 网络失败 / 认证失败 / 磁盘错误 | **保持旧值** → `idx status` 继续报 STALE |
    | 有文件生成失败但其余成功 | 保持旧值（部分成功的索引不可断言） |
 
-   **诚实陈旧 > 静默错误。** 闸门丢弃的单条 `S` 进 `<git-dir>/idx/rejected.tsv` 并在 `idx status` 里计数，
+   **诚实陈旧 > 静默错误。** 闸门丢弃的单条 `S` 进 `<状态目录>/rejected.tsv` 并在 `idx status` 里计数，
    不改变标记语义——否则按实测失败率（G1 2/16、G2 仅 9/16 特异），标记几乎永远写不进去。
 
 ### 4.2 字段
@@ -407,14 +526,20 @@ sync 结束，进程退出，内存归还
 | I2 | `R` 内部双射 | **仅对已生成条目的文件**：`A 的 R 含 B` ⟺ `B 的反向表含 A`。**不对索引完备性作断言**——MISSING/ORPHAN 是正常状态（§9.2），不是 I2 的违反 |
 | I3 | 无静默丢失 | 任何 `S` 消失必须在墓碑或 `rejected.tsv` 中有记录。⚠️ **这两份状态不随克隆传播**（§2），新克隆上无从判定 → `verify --deep` 必须报 `I3 UNVERIFIABLE`，**不得报通过** |
 | I4 | 最小性 | 未分类为 C1+、**且不因反向引用级联而受影响**的文件，其条目一个字节都不应变。（§7 的 `R` 反向级联是这条的显式例外） |
-| I5 | 标记是断言 | **一次 sync 整体成功**才写标记；写入前重取 `src_commit` 指向的提交，HEAD 已移动则丢弃重算。闸门丢弃单条 `S` **不算**失败（§4.1 规则 3） |
-| I6 | 体积上界 | 500 文件 ≤**60K** token。**推导**：`F`+`S`(132/101) + `R`+`A`(+90，[07 §5.1](docs/research/07-M0基准测试结果.md) 的加性常数) × 500 × 0.554 → RepoB **61.5K** / RepoA **52.9K**。⚠️ **60K 只盖住 RepoA，不盖住 RepoB**；且全部是**推估**，从未真跑过 500 文件全字段。2026-10-11 由 50K 上调是工程决策，**不是已验证** |
-| I7 | **指纹可达** | 标记里的每个 sha 都必须能被 `git cat-file -e` 在本仓库解析，且在 `file://` 克隆里依然可解析。这是 §3.4 那个缺陷的回归防线 |
-| I8 | **门禁无死锁** | 存在一个满足"`src_commit` 覆盖 HEAD"的仓库状态使覆盖谓词为空（§3.1）。这条断言的是"门禁可达"，防止再次引入只有 `--no-verify` 能过的门禁 |
+| I5 | 标记是断言 | **一次 sync 整体成功**才写标记；写入前重取 `src_id` 指向的状态，已移动则丢弃重算。闸门丢弃单条 `S` **不算**失败（§4.1 规则 3） |
+| I6 | 体积上界 | 500 文件 ≤**100K** token。推导：`F`+`S`(132/101) + `R`+`A`(+90，[07 §5.1](docs/research/07-M0基准测试结果.md) 的加性常数) × 500 × 0.554 → RepoB **61.5K** / RepoA **52.9K**，再加每条目摘要 ~3.3K。**全部是推估**，从未真跑过 500 文件全字段。2026-10-11 决策：样本不足，**先放宽到 100K，收集 ≥5 个真实仓库的分布后再压缩**（[PRD §7.5 D1](PRD.md)） |
+| I7′ | **指纹可重算** | `src_id` 必须能在**任何副本**上独立重算：另一次克隆、导出的压缩包、另一台机器。**不允许任何『别处算不出来』的标识**（tree oid、本机序号、绝对路径）。这是 §3.6 那个缺陷的一般化——同时管住 git / svn / dir 三种 backend |
+| I8 | **门禁无死锁** | 存在一个满足『`src_id` 覆盖 HEAD』的仓库状态使覆盖谓词为空（§3.4）。这条断言的是『门禁可达』，防止再次引入只有 `--no-verify` 能过的门禁 |
+| I9 | **只读** | `status` / `verify` / `read` 不修改仓库里的任何文件，**包括 `.git/index`**（§3.2）。这是门禁可托付的前提 |
 
-> I7 是这次对抗性审查新增的。原设计存了 `git write-tree` 出来的 tree oid，
-> 它不被任何 commit 引用，克隆后消失——**在 `--local` 克隆的测试里却看不见**。
-> 任何"用 git 对象做指纹"的改动都必须过 `file://` 克隆这一关。
+> **I7′ 与 I9 来自两次具体事故，各自被提炼成一条一般规则。**
+>
+> - **I7′** 来自 `write-tree` 树对象那个坑：它不被任何 commit 引用，克隆后消失，
+>   而**在 `--local` 克隆的测试里完全看不见**。把"不许存 tree oid"提炼成
+>   "指纹必须可重算"之后，它不再是一条 git 专属补丁，而是能管住三种 backend 的规则。
+> - **I9** 来自 racy git 那个坑：`git update-index --refresh` 是 447ms→17.9ms 的直接解药，
+>   但它要写 `.git/index`。宁可自己维护一份缓存（162ms）也要保住只读
+>   （[ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md)）。
 
 ## 9. 覆盖集合与完备性
 
@@ -426,7 +551,7 @@ sync 结束，进程退出，内存归还
 
 | 规则 | 默认值 |
 |---|---|
-| 来源 | `git ls-tree -r -l <src_commit>`（**只索引提交里的内容**，见 §3.3） |
+| 来源 | **`Source.Files(src_id)`**（§3.0）；git backend 下即 `git ls-tree -r -l <sha>` |
 | 体积上限 | 单文件 ≤256 KB —— **直接取 `ls-tree -l` 的第 4 列，省掉逐文件 `stat`**。实测 `ls-tree -r` 14.6ms vs `-r -l` 18.7ms：**`-l` 本身要 +4.1ms**（按偏移读对象头），不是零成本 |
 | 后缀白名单 | 代码 + 配置 + 文档。默认：`go py ts tsx js jsx java kt rs rb c h cpp swift md toml yaml yml json xml properties html css scss sql jsp ftl` |
 | 压缩产物 | **`*.min.js` / `*.min.css` 一律排除**——后缀白名单挡不住它们，它们是合法的 `.js` |
@@ -455,9 +580,10 @@ sync 结束，进程退出，内存归还
 > 反过来，对全树做内容检查（29,294 文件实测 450ms）预算直接爆——
 > 而这个开销**根本不是必需的**。
 
-#### 9.1.0 `ls-tree -l` 的解析陷阱（实测）
+#### 9.1.0 git backend 的 `ls-tree -l` 解析陷阱（实测）
 
-体积过滤靠 `ls-tree -l`，但它的输出**不能按空白切分**：
+体积过滤靠 `ls-tree -l`，但它的输出**不能按空白切分**。
+（以下都是 **git backend 的实现细节**，别的 backend 有各自的等价陷阱。）
 
 | 陷阱 | 实测行为 |
 |---|---|
@@ -553,7 +679,7 @@ EXCLUDED    排除 27 个
 ```
 build 时 FileUtils.java 有 757 KB → 按体积规则排除
 后来它被压到 200 KB
-  · 它不是 src_commit 与 HEAD 之间的"漂移文件"（内容没变过？变了但没被跟踪为新增）
+  · 它不是 src_id 与 HEAD 之间的"漂移文件"（内容没变过？变了但没被跟踪为新增）
   · status 只过滤漂移列表 → 看不见它
   · sync 只处理漂移文件     → 不碰它
   ⇒ 它永远发现不了自己已经满足条件，**永远不会被索引**
@@ -573,27 +699,22 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 > 用户改白名单/排除表后同样走这条路径——所以 §9.1.2 说的"规则变更将影响 N 个文件"
 > 不是提示，而是这条重算的直接输出。
 
-#### 9.1.3.1 默认不碰工作区（racy git）
+#### 9.1.3.1 新鲜度分两级，默认不碰工作区
 
-`git clone` / `git checkout` 之后，工作区文件 mtime == `.git/index` mtime，git 判定为
-**racy**，无法信任 stat 缓存 → 每次 `git diff` 都要重算文件内容哈希。实测：
+完整推导与四个选项的对比见 [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md)。结论：
 
-| 仓库 | 工作区谓词（正常） | clone 后 | 倍率 |
+| 级别 | 问什么 | 机制 | 成本 |
 |---|---|---|---|
-| 6,616 文件 | 17.9ms | **64.7ms** | 3.6× |
-| 16,566 文件（真实形态） | 34.0ms | **447.3ms** | **13.2×** |
+| **L1（默认）** | 索引覆盖到当前状态了吗？ | git：覆盖谓词（提交↔提交）<br>dir：摘要全量比对 | git **9.5ms**，不随规模变<br>dir 25ms 热 / 162ms 冷 |
+| **L2（`--worktree`）** | 工作区自索引以来改了什么？ | 自建 stat 缓存 + 每条目摘要（§3.2 §3.3） | **25ms 热 / 162ms 冷** |
 
-**不写 `.git/index`，这个状态不会自愈**——每次都要重付。
+**门禁只走 L1。** L2 是信息性的，默认不做。
 
-所以新鲜度分两级：
-
-| 级别 | 问什么 | 谓词 | 成本 |
-|---|---|---|---|
-| **L1（默认）** | 索引覆盖到 `HEAD` 了吗？ | **覆盖谓词**（提交↔提交） | **9.5ms，不随规模变，不受 racy 影响** |
-| L2（`--worktree`） | 工作区改了什么？ | 工作区谓词 | 17.9–447ms |
-
-**门禁只走 L1。** L2 是信息性的，默认不做；`idx` 做 L2 前会显式声明它要
-`git update-index --refresh`（只重建 stat 缓存，**不改变暂存内容**），或接受慢。
+> **为什么 L2 不用 `git update-index --refresh`**（它能把 447ms 变成 17.9ms）：
+> 那要写 `.git/index`，违反 I9（只读）。详见 §3.2 与 ADR-0002。
+>
+> **实测对比**：clone 后走 git 的 racy 路径 **447.3ms**，走自建缓存冷路径 **162ms**
+> ——自建缓存反而快 2.8 倍，而且不碰 git 的任何文件。
 
 #### 9.1.4 漂移在集合内求值
 
@@ -613,8 +734,11 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 ├── go.mod
 ├── cmd/idx/main.go          # 只做参数解析与依赖装配
 ├── internal/
-│   ├── source/              # Source 接缝（见 docs/adr/0003）
-│   │   └── gitrepo/         # 第一个实现：唯一调用 os/exec git 的地方
+│   ├── source/              # Source 接缝（§3.0，见 docs/adr/0003）
+│   │   ├── gitrepo/         # backend: git（唯一调用 os/exec git 的地方）
+│   │   ├── dirsrc/          # backend: dir / 无 VCS（M3）——最高频场景
+│   │   └── svnrepo/         # backend: svn（M4）
+│   ├── statcache/           # 自建 stat 缓存（§3.2，ADR-0002）
 │   ├── indexfile/           # INDEX.md 标记与条目的解析 / 序列化（纯函数）
 │   ├── drift/               # 漂移检测
 │   ├── entry/               # 条目模型 + 三条闸门（纯函数）
@@ -625,8 +749,9 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 └── README.md
 ```
 
-M1 只实现 `source/gitrepo` / `indexfile` / `drift` 与 `status`/`verify`/`read` 三个子命令。
-`entry` 与 `modelfile` 到 M2 才动。
+M1 只实现 `source/gitrepo` / `indexfile` / `drift` / `statcache` 与
+`status`/`verify`/`read` 三个子命令。`entry` 与 `modelfile` 到 M2 才动。
+`source/dirsrc`（无 VCS）排 **M3**——它覆盖"我拿到一个项目、先让 agent 看懂它"这个最高频场景。
 
 > **`source` 这一层现在就要开出来，哪怕只有 git 一个实现。**
 > 见 [ADR-0003](docs/adr/0003-VCS-无关化.md)：用户明确要求不能强制先建 git 仓库，
@@ -642,3 +767,5 @@ M1 只实现 `source/gitrepo` / `indexfile` / `drift` 与 `status`/`verify`/`rea
 | `body_sha`（检出人工手改索引） | 单人使用时人工编辑无害。索引开始被多人或 agent 直接编辑时升级 |
 | tree-sitter 多语言解析 | M1 不需要；M2 用正则起步，判错保守降级 C4。误判率影响实际使用时升级 |
 | MCP 服务端 | 读取包装（`idx read`）的前提是读取方不走 `cat`。要让"拿条目"必然带上新鲜度警告时再上 M4 |
+| **自己实现版本控制** | `dir` backend 只做"内容摘要 + 基线比对"，不做历史、不做分支、不做 diff 展示。用户要历史就装 git |
+| **自动 `git init`** | 未经允许在用户项目里创建 git 仓库是侵入性的，而且会改变项目语义。**无 VCS 就按无 VCS 处理** |

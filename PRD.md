@@ -47,11 +47,16 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 
 每条附**验收标准**。验收标准都可机械核对。
 
-### R1 · 索引落在项目根，纯文本，可 Git 版本化
+### R1 · 索引落在项目根，纯文本，可随代码版本化
 
-`INDEX.md` 位于仓库根，Markdown，无二进制、无数据库、无外部服务。
+`INDEX.md` 位于项目根，Markdown，无二进制、无数据库、无外部服务。
+**"可版本化"不依赖具体的版本控制系统**——有 git/svn 就跟着它们走，
+两者都没有时它仍然是一个自足的文件（[ADR-0003](docs/adr/0003-VCS-无关化.md)）。
 
-**验收**：`git clone` 后不跑任何命令，`INDEX.md` 存在且内容与上次提交一致。
+**验收**：
+- `git clone` / `svn checkout` 后不跑任何命令，`INDEX.md` 存在且内容与提交时一致
+- **把项目目录整体复制到另一台机器**，`INDEX.md` 仍然可读、可判定新鲜度
+  （这条是"自我证明"的关键——见 R4 与 I7′）
 
 ### R2 · 按需读取，体积受控
 
@@ -101,17 +106,25 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
   | 默认（L1 覆盖谓词） | **9.5ms** | ~10ms |
   | 加 `--worktree`（L2） | 17.9ms | 34.0ms |
   | **全新 clone 后加 `--worktree`** | **64.7ms** | **447.3ms** |
-- ⚠️ **`git clone` 后 git 处于 "racy" 态**（工作区 mtime == index mtime），
-  `git diff` 无法信任 stat 缓存、必须重算内容哈希，**且不写 `.git/index` 就不会自愈**。
-  因此：**`--worktree` 必须显式请求**，且它要么接受这个成本、要么先跑
-  `git update-index --refresh`（写 `.git/index`，不改变暂存内容，需在文档里声明）
+- **`--worktree`（L2）默认关闭**，显式请求才做。实测：
+  | 场景 | git | dir（无 VCS） |
+  |---|---|---|
+  | 热路径（stat 缓存命中） | **25ms** | **25ms** |
+  | 冷路径（clone 后 / 缓存丢失） | **162ms** | **162ms** |
+  | （对照）git 的 racy 路径 | 447ms | — |
+
+  **`idx` 不写 `.git/index`**（I9：确定性层对仓库只读），
+  自建 stat 缓存是它对 racy git 的答案——详见 [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md)
+- **性能按 backend 分别声明**，不给笼统的"几十毫秒"：
+  git 的 L1 是 9.5ms；`dir` 的 L1 退化为摘要全量比对（25ms 热 / 162ms 冷）；
+  `svn` **未测**
 - ⚠️ 上述数字来自**单机单一 git 版本**（Apple Git 2.54.0）。3 次子进程启动 ≈24ms，
   占 status 的约 1/3；换平台或 git 发行版会整体位移，而本判据是**绝对值**
 - **`git clone file://…` 之后直接 `idx status` 报 CLEAN**，零模型调用
 - **克隆必须用 `file://` 或真远端，不能用 `--local`**：`--local` 硬链全部对象、包括不可达对象，
   会掩盖"标记里存了不被任何 commit 引用的 oid"这类缺陷——原设计正是这样漏过去的
 - `git gc --prune=now` 之后 `idx status` 依然工作
-- `src_commit` 不在本地（`git clone --depth=1`，或 **amend·rebase 后 gc**）→ 报 `UNVERIFIABLE`，
+- `src_id` 不在本地（`git clone --depth=1`，或 **amend·rebase 后 gc**）→ 报 `UNVERIFIABLE`，
   提示 `idx sync` 重建；**exit 2（不是 exit 1）**，不崩溃、不谎报 CLEAN、**门禁放行**
 - **规模边界**：以上判据按 **2000 文件**定义。超过 **2 万文件**的行为未实测
   （原设计里"十万文件 `write-tree` ≈4s"的隐患随 §3.4 的机制作废而消失，
@@ -155,8 +168,8 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 **验收**：
 - 钩子只读、不写、不调模型，**索引不覆盖到 `HEAD` 则阻断提交**并打印修复命令
 - **门禁用"覆盖谓词"（提交↔提交），不得用"工作区谓词"**：
-  `git diff --quiet <src_commit> HEAD -- <覆盖集合> ':(exclude)INDEX.md'`。
-  用工作区谓词会**死锁**：pre-commit 触发时工作区必然领先 `src_commit`，而 `idx sync`
+  `git diff --quiet <src_id> HEAD -- <覆盖集合> ':(exclude)INDEX.md'`。
+  用工作区谓词会**死锁**：pre-commit 触发时工作区必然领先 `src_id`，而 `idx sync`
   只能索引已存在的提交、产不出描述"尚未产生的那个提交"的标记，于是谓词永远非空，
   **用户唯一出路是 `--no-verify`**。完整推导与实测见 [ARCHITECTURE §3.1](ARCHITECTURE.md)
 - **最坏陈旧 = 一次提交 + 未提交改动量**（不是只有后者）。这是"不阻断正常提交"与
@@ -164,7 +177,7 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - 未跟踪文件**不算陈旧**（它不属于任何提交，sync 永远覆盖不到），只进 `MISSING`
 - 不因 rebase 卡死（实测 `pre-commit` 在 rebase 期间不触发）
 - **钩子只在 exit 1 时阻断**。`exit 2`（无法判定）与 `exit 3`（生成失败）**只警告不阻断**。
-  这条是防死锁的：`src_commit` 会因为一次普通的 `git commit --amend` 变成孤儿
+  这条是防死锁的：`src_id` 会因为一次普通的 `git commit --amend` 变成孤儿
   （实测：amend 后该提交不被任何 ref 引用，`gc` 后对象消失，`git diff` 报 `fatal: bad object`），
   此时 `verify` 只能报 `UNVERIFIABLE`。**若把它当成失败，用户 amend 一次就再也提交不了。**
   原则：**一个没有 in-band 出路的环境问题，不能拦住提交**
@@ -175,8 +188,10 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 
 **验收**：
 - Go 单二进制，`go install` 或下载 release 即可用，**无需任何语言运行时**
-- **但需要 `git` ≥ 2.30**——漂移检测全部走 git plumbing。这是外部依赖，
-  README 与 `idx init` 都要写明最低版本并在不满足时报错退出
+- **外部依赖按 backend 而定，且都不是必需的**：
+  git backend 需要 `git` ≥ 2.30；svn backend 需要 `svn` CLI；
+  **`dir` backend 零外部依赖**——它面向"我拿到一个项目，什么版本控制都没有"的场景。
+  README 与 `idx init` 要写明所选项的依赖并在不满足时报错退出
 - 覆盖 darwin-arm64/amd64、linux-amd64/arm64、windows-amd64
 - **钩子写 `os.Executable()` 的绝对路径**，不依赖 PATH：`go install` 落在 `$(go env GOPATH)/bin`，
   默认不在 PATH；macOS GUI git 客户端的 PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，
@@ -214,6 +229,26 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
   （被静默排除的**代码文件**最危险：agent 对它完全没有认知，而且不知道自己没有。
   实测案例：某真实工程有 2 个 `.java` 因超 256 KB 被静默排除）
 - 白名单与排除表可在 `config.toml` 覆盖；改动后 `idx status` 显示"本次规则变更将影响 N 个文件"
+
+---
+
+### R11 · 数据源无关：git / svn / 无版本控制都能用
+
+**不能强制要求用户先建 git 仓库。** 这个项目本质上是"给一棵文件树建索引"，
+版本控制只是漂移检测的一种实现（[ADR-0003](docs/adr/0003-VCS-无关化.md)）。
+
+| backend | 来源 | 状态标识 | 适用 |
+|---|---|---|---|
+| `git` | commit | commit sha | 主流场景，**漂移检测最快（9.5ms）** |
+| `svn` | revision | revision 号 | 企业遗留工程（实测遇到真实 SVN 工程） |
+| `dir` | 文件系统 | 清单 sha256 | **无任何版本控制**——最高频的"先让 agent 看懂这个项目" |
+
+**验收**：
+- 在一个**没有 `.git` 也没有 `.svn`** 的普通目录里，`idx init` 不报错、不自动建仓库，
+  `idx build` → `idx status` → `idx read` 全链路可用
+- 把该项目目录 `cp -r` 到另一台机器，`idx status` 仍能正确判定新鲜度（I7′）
+- 三个 backend 都能通过同一套 `Source` 契约测试（见 [TESTING §2](TESTING.md)）
+- **不承诺三者性能相同**：规格按 backend 分别声明成本
 
 ---
 
@@ -287,8 +322,9 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | **D1** | **体积压缩**：把 100K 门槛收回。当前是"样本不足，先放宽"（见 R2） | 在 **≥5 个不同形态的真实仓库**上跑过全字段生成、拿到真实 token 分布之后 | 本条 |
 | **D2** | **100K 是宽门槛，不是目标**。若长期停在 100K 附近而不优化，说明 D1 被忘了 | 每次发版检查 | 本条 |
 | **D3** | `R`/`A` 字段的真实字符量从未实测（+90 是从 `F`+`S` 的 511→601 反推的**加性估计**） | 与 D1 同批测量 | [07 §5.1](docs/research/07-M0基准测试结果.md) |
-| **D4** | racy git：`--worktree` 在 clone 后慢 3.6–13.2×。是否允许写 `.git/index` 未决 | 见 [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md) | ADR-0002 |
-| **D5** | VCS 无关化（SVN / 无版本控制） | 见 [ADR-0003](docs/adr/0003-VCS-无关化.md) | ADR-0003 |
+| ~~D4~~ | ~~racy git：是否允许写 `.git/index`~~ | **已决策（2026-10-11）：自建 stat 缓存，不写 `.git/index`** | [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md) |
+| **D5** | VCS 无关化：`dir` backend 排 M3、`svn` 排 M4 | 见 [ADR-0003](docs/adr/0003-VCS-无关化.md) | ADR-0003 |
+| **D6** | `svn backend` 的性能从未实测——`svn status` 要扫整个工作副本，可能比 git 慢一个量级 | 实现 svn backend 前 | ADR-0003 §6 |
 
 > **D1/D2 的存在本身就是防遗忘机制**：把"为什么现在不优化"和"什么时候必须回头优化"
 > 写在同一处。只写"先不优化"而不写触发条件，等于永远不优化。
@@ -305,7 +341,7 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | 仓库存在但没有提交（unborn HEAD） | 报 `尚无提交，无可索引内容`；**`sync` 不写标记** | 2 |
 | `INDEX.md` 不存在 | `status` 报 `未建立索引`；`verify` **放行**（见 R8） | `status` 3 / `verify` 0 |
 | `INDEX.md` 标记损坏 | 报 `标记损坏`，**不退化成"无标记"** | 2 |
-| `src_commit` 不在本地（浅克隆 / **amend·rebase 后 gc**） | 报 `UNVERIFIABLE`，提示 `idx sync` 重建；**`verify` 放行并警告** | 2 |
+| `src_id` 不在本地（浅克隆 / **amend·rebase 后 gc**） | 报 `UNVERIFIABLE`，提示 `idx sync` 重建；**`verify` 放行并警告** | 2 |
 | 覆盖集合为空 | 报 `覆盖集合为空`，不写空索引 | 2 |
 | 无权限读文件 / 读目录 | 跳过该文件并计入 `rejected.tsv`，其余继续 | 0 |
 | 模型：无 key / 认证失败 | 不写标记，打印配置指引 | 3 |
@@ -315,7 +351,7 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 
 **exit code 约定**：`0` 正常 / `1` 有漂移或校验失败 / `2` 无法判定（环境问题）/ `3` 生成失败（可重试）。
 
-> **钩子只在 exit 1 时阻断**。exit 2/3 只警告——它们描述的是环境问题，而**一个没有 in-band 出路的环境问题拦住提交，就等于把用户锁在门外**（`git commit --amend` 后 `src_commit` 变孤儿就是这种情形，见 R8）。
+> **钩子只在 exit 1 时阻断**。exit 2/3 只警告——它们描述的是环境问题，而**一个没有 in-band 出路的环境问题拦住提交，就等于把用户锁在门外**（`git commit --amend` 后 `src_id` 变孤儿就是这种情形，见 R8）。
 
 > **绝不允许的失败模式**：把"无法判定"当成"没问题"。任何不能确证 CLEAN 的情形都必须
 > 落到 exit 2 并显式说明，而不是静默返回 0——那是把"诚实陈旧"换成"静默错误"。

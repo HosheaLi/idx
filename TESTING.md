@@ -36,12 +36,14 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | **S1** | `internal/indexfile` | **纯函数**：文本进、结构出 | Unit | `INDEX.md` 的格式契约；漂移检测与闸门都依赖它 |
 | **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, revOK bool) → Report` | Unit | 漂移**分类规则**。git 的输出作为参数传入，因此不需要真仓库 |
 | **S3** | `internal/entry` 闸门 | **纯函数**：`(path, f string, ss []S, src []byte) → []Violation` | Unit | 三条机械闸门；纯判定，零 IO。**`path` 是必需的**——G2③ 要拿文件基名判断"主类型名"，早先漏了它，那条闸门按签名根本写不出来 |
-| **S4** | `internal/gitrepo` | **接口**，唯一调 `os/exec git` 的地方 | Integration | 真 git 行为（可达性、diff、rename），用临时仓库测 |
+| **S4** | `internal/source` | **接口** `Source`（§3.0）：`Kind/Identity/Files/Changed/Read` | Contract + Integration | 三个 backend 共用一套契约测试。**契约测试是这里的重点**——它保证 git/svn/dir 语义一致 |
+| **S4′** | 同上，`dir` backend | 无 VCS 目录 | Integration | **零外部依赖**，是三个 backend 里最容易测的；也是"复制到另一台机器仍可判定"（I7′）的验证场 |
+| **S4a** | `internal/statcache` | 纯函数 + 文件 IO | Unit + Integration | 缓存只用于证伪（跳过哈希），**缓存丢失只能变慢、不能给出错误结论**——这条要有专门测试 |
 | **S5** | CLI | `idx <cmd>` 的 stdout + exit code | E2E | 只覆盖关键路径，不重复单元测试已覆盖的分支 |
 
 **S2 的设计是这个分层的关键**：`drift` 不自己调 git，而是接收
 `indexed`（`INDEX.md` 里的路径）、`coverage`（覆盖集合）、`changed`（`git diff` 的结果）、
-`revOK`（`src_commit` 是否在本地可达）。
+`revOK`（`src_id` 是否在本地可达）。
 于是 STALE / MISSING / ORPHAN / UNVERIFIABLE 四种结论的全部边界情况
 都能用字符串切片测出来，不需要仓库夹具。
 
@@ -69,7 +71,22 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 
 ## 4. 测试夹具
 
-### 4.1 临时 git 仓库（S4）
+### 4.0 backend 契约测试（S4）
+
+同一个测试函数跑三遍，三个 backend 都要过：
+
+| 契约 | 断言 |
+|---|---|
+| `Identity()` 稳定 | 同一状态连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
+| `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0） |
+| `Changed()` 正确 | 改一个文件 → 非空且精确；改回 → 空；复制目录后 → 空 |
+| `Read()` 与 `Files()` 对齐 | 每个 `Files()` 返回的路径都能 `Read()` 成功 |
+| **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作 |
+
+> **`dir` backend 的契约测试同时是 I7′ 的验证场**：把项目目录 `cp -r` 到别处，
+> `Identity()` 必须算出相同的值。这是"索引跟着项目走"能否成立的根本。
+
+### 4.1 临时 git 仓库（S4-git）
 
 ```go
 // newTestRepo 建一个临时 git 仓库，返回物理路径。
@@ -91,7 +108,7 @@ dir, err := filepath.EvalSymlinks(t.TempDir())
 **⚠️ 克隆测试必须用 `file://`，不能用 `--local`（默认的本地路径克隆）。**
 `--local` 硬链源仓库的**全部**对象，包括不被任何 ref 引用的不可达对象——
 于是"把不可达 oid 写进标记"这类缺陷在测试里完全看不见。调研阶段的
-"全新克隆 CLEAN 25ms"就是这么测出来的，掩盖了 C1（见 [ARCHITECTURE §3.4](ARCHITECTURE.md)）。
+"全新克隆 CLEAN 25ms"就是这么测出来的，掩盖了那个不可达对象缺陷（见 [ARCHITECTURE §3.6](ARCHITECTURE.md)）。
 
 ```go
 // 错：硬链全部对象，含不可达对象
@@ -121,13 +138,16 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 |---|---|---|---|
 | 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记，区分"无标记"与"标记损坏" | ✅ 已完成（4 个测试，100% 覆盖） |
 | 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m` | ⬜ |
-| 3 | `ParseEntries` / `FormatEntries` | 条目读写 | ⬜ |
-| 4 | `gitrepo.ChangedFiles(rev)` | `git diff --name-only <rev>` + 未跟踪文件 + **`git cat-file -e` 可达性探测** | ⬜ |
+| 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | ⬜ |
+| 4 | `source.Identity()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | ⬜ |
 | 5 | `drift.Classify` | STALE / MISSING / ORPHAN / UNVERIFIABLE 四类 | ⬜ |
-| 6 | `gitrepo.CoveredBy(src, head)` | **覆盖谓词**（提交↔提交）；`idx verify` 的唯一依据 | ⬜ |
+| 6 | `source.Changed(id)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | ⬜ |
+| 6b | `statcache` | 热 25ms / 冷 162ms；**缓存丢失只能变慢、不能给出错误结论** | ⬜ |
+| 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | ⬜ |
+| 6d | `source.CoveredBy(src, cur)` | **覆盖谓词**；`idx verify` 的唯一依据 | ⬜ |
 | 7 | `idx status` | CLI：漂移报告 + exit code | ⬜ |
 | 8 | `idx read` | 新鲜度先于内容输出 | ⬜ |
-| 9 | `idx verify` | **门禁无死锁**：`src_commit` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | ⬜ |
+| 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | ⬜ |
 
 > 切片 4 原为 `WorktreeTree`（临时 index + `write-tree`）。**已删除**：
 > 那条路产生的 tree oid 不被任何 commit 引用，克隆后消失，`idx status` 直接 `fatal: bad object`。
@@ -144,9 +164,9 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 4. 未提交的工作区改动 → 能检出
 5. **未跟踪的新文件 → 报 MISSING，不报 STALE**（见 [ARCHITECTURE §3.2](ARCHITECTURE.md)：
    未跟踪文件不属于任何提交，sync 永远覆盖不到它，算作漂移就是永久 STALE）
-6. **`revOK=false`（`src_commit` 不在本地）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN。
+6. **`revOK=false`（`src_id` 不在本地）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN。
    触发方式有两种，**都要测**：`git clone --depth=1`，以及
-   **`git commit --amend` 改写 `src_commit` 指向的提交后 `git gc --prune=now`**——
+   **`git commit --amend` 改写 `src_id` 指向的提交后 `git gc --prune=now`**——
    后者是日常操作，前者是少数情况
 7. **覆盖集合外的文件被改动 → 仍报 CLEAN**（R10 的验收）
 8. **从子目录调用 → 结果与从仓库根调用完全一致**（`.git` 路径与 pathspec 都必须锚定仓库根）
@@ -155,7 +175,7 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 **切片 9 的死锁回归（必须有，这是本轮审查最重要的防线）**：
 
 ```
-给定 src_commit == HEAD，改一个文件并 git add
+给定 src_id == HEAD，改一个文件并 git add
   切片 9 的断言：CoveredBy == true  → verify exit 0
   反面断言（必须写成测试，否则会被人"改回去"）：
     工作区谓词此刻非空 —— 若把它接到 verify 上，verify 就永远 exit 1
@@ -191,7 +211,7 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 
 | 位置 | 边界 | 依据 |
 |---|---|---|
-| `ParseMarker` | 无标记 / 标记损坏 / `src_commit` 缺失 / `v` 不是 2 / 缩进 / 行内有前缀 | 切片 1 已覆盖；**`src_commit` 缺失必须是 error，不能静默返回空标记**（否则下游 `git diff ""` 报 fatal） |
+| `ParseMarker` | 无标记 / 标记损坏 / `src_id` 缺失 / `v` 不是 2 / 缩进 / 行内有前缀 | 切片 1 已覆盖；**`src_id` 缺失必须是 error，不能静默返回空标记**（否则下游 `git diff ""` 报 fatal） |
 | `drift` | 净变化为零 / 未提交改动 / `file://` 克隆 / `gc --prune=now` 后 / 浅克隆 / 非 ASCII 路径 / 空仓库（无 HEAD） / 未跟踪文件 / 覆盖集合外改动 | 实测四场景 + §5 的回归防线 |
 | `entry` 闸门 | 锚点不存在 / 出现 4 次 / 是文件主类型名 / 带语法后缀 / 顿号 ≥2 / **全英文（无 CJK）** / `S: NONE` | 云端实测 2/16 与 9/16 |
 | `覆盖集合` | 二进制 / 超 256KB / 非 UTF-8 / 后缀不在白名单 / `.gitignore` 命中 | R10 验收；二进制实测会让文本解码中断 |

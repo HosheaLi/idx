@@ -15,8 +15,8 @@ ADR 与 PRD 的区别：**PRD 写"是什么"，ADR 写"为什么不是另一个"
 
 | # | 决策 | 状态 |
 |---|---|---|
-| [0002](0002-工作区谓词与-racy-git.md) | 工作区谓词与 racy git：要不要写 `.git/index` | **待决策**（需产品判断） |
-| [0003](0003-VCS-无关化.md) | VCS 无关化：能不能不依赖 git | **方向已确认**，实施待排期 |
+| [0002](0002-工作区谓词与-racy-git.md) | 工作区谓词与 racy git：要不要写 `.git/index` | **已确认**：自建 stat 缓存，保持只读 |
+| [0003](0003-VCS-无关化.md) | VCS 无关化：能不能不依赖 git | **已确认**，已落入规格；`dir` M3 / `svn` M4 |
 
 ## 更早的决策（存档在 PRD，未单独建 ADR）
 
@@ -28,6 +28,7 @@ ADR 与 PRD 的区别：**PRD 写"是什么"，ADR 写"为什么不是另一个"
 | 索引语义锚定"提交"而非"工作树" | 工作树临时树对象克隆后消失 | [ARCHITECTURE §3.4](../../ARCHITECTURE.md) |
 | 许可证 FSL-1.1-MIT → Apache-2.0 | FSL 是 source-available 而非 OSI 开源，摩擦大于收益 | [README](../../README.md) |
 | 体积门槛 50K → 60K → **100K** | 样本不足，先跑起来再压缩 | [PRD R2](../../PRD.md) |
+| **「Baseline 已废弃」→ 翻案** | 那个理由只在「永远有 git」时成立 | [CONTEXT](../../CONTEXT.md)、[ADR-0003](0003-VCS-无关化.md) |
 
 ## 约定
 
