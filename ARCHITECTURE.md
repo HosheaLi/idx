@@ -25,7 +25,7 @@ idx cache   gc | stat
 
 | 层 | 命令 | 模型 | 网络 | 成本 |
 |---|---|---|---|---|
-| 确定性 | `status` `verify` `read` `repos` | ❌ | ❌ | git 覆盖谓词 **9.5ms**；`--worktree` 122–324ms（§3.2） |
+| 确定性 | `status` `verify` `read` `repos` | ❌ | ❌ | `verify` 门禁单项 **9.4ms**；`status` 完整 **41–65ms**；`--worktree` 122–324ms（§3.2） |
 | 生成 | `sync` `build` | ✅ | 视 provider | 秒级 |
 | 接入 | `init` + 钩子 | ❌ | ❌ | 一次性 |
 
@@ -107,6 +107,60 @@ idx cache   gc | stat
 type FileMeta struct {
     Path   string // 相对项目根
     Size   int64  // 字节数；由 backend 免费提供（git 取自 ls-tree -l，dir 取自 stat）
+    Digest string // 内容摘要：git 用 blob sha1，svn/dir 用 sha256（由 Kind 决定）
+}
+
+// Indexed 是**从 INDEX.md 读出来的**那份断言——纯数据，零 IO 语义。
+// 它由 indexfile 解析产生，**不是 Source 的产物**。
+//
+// 为什么必须分开：Source 是"索引对被索引对象"的依赖，它不该读 INDEX.md
+// （那是 indexfile 的职责）；而"记录下来的快照"就是 INDEX.md 的内容本身。
+// 早先把两者混成一个 `Snapshot(ctx)` 方法，导致 dir backend 下
+// Changed 拿"当前摘要"跟"当前摘要"比 → 恒为空 → status 永远 CLEAN。
+type Indexed struct {
+    Kind      Kind              // git | svn | dir
+    ID        string            // 记录的 src_id
+    Baselines map[string]string // 记录的逐文件摘要（来自条目头）
+}
+
+type Source interface {
+    Kind() Kind
+
+    // Identify 返回**当前状态**的标识，只在 sync/build 写标记时调一次。
+    // git: rev-parse HEAD ｜ svn: info --show-item revision ｜ dir: 清单 sha256
+    Identify(ctx context.Context) (string, error)
+
+    // Files 在 rev 上枚举覆盖集合候选（含体积与摘要）。
+    // git: ls-tree -r -l <rev>（rev 为空则取 HEAD）｜ dir/svn: 遍历工作区（忽略 rev）
+    Files(ctx context.Context, rev string) ([]FileMeta, error)
+
+    // Changed 返回相对**记录的**快照变化的路径。
+    // git: diff <idx.ID> ｜ svn: diff -r <idx.ID> ｜ dir: 与 idx.Baselines 逐条比对
+    Changed(ctx context.Context, idx Indexed) ([]string, error)
+
+    // CoveredBy 报告记录的快照是否覆盖"最后一次提交/定稿的状态"——**门禁用的谓词**。
+    //
+    // ⚠️ 语义**按 backend 不同**，契约测试要分开断言：
+    //   git/svn：**不碰工作区**，改了文件但没提交仍返回 true
+    //   dir    ：没有"提交"概念 → 等价于 Changed(idx) 为空，改了文件就返回 false
+    //
+    // 门禁必须用它而不是 Changed（§3.4）——用 Changed 会死锁（对 git/svn 而言）。
+    CoveredBy(ctx context.Context, idx Indexed) (bool, error)
+
+    // Read 读取 rev 对应状态下某文件的内容。
+    // git: cat-file <rev>:<path> ｜ svn: cat -r <rev> ｜ dir: 直接读工作区
+    Read(ctx context.Context, rev, path string) ([]byte, error)
+}
+```
+
+> **`Files(rev)` 的 `rev` 是必需的**：`status` 要在 **HEAD** 上枚举才能发现
+> "本次提交新增、索引里还没有"的文件（`MISSING`）。若在 `idx.ID`（旧提交）上枚举，
+> 新增文件根本不在集合里，`MISSING` 恒为空。
+> `dir` backend 忽略 `rev`——它每次都遍历工作区。go
+// FileMeta 是覆盖集合里的一个条目（候选）。
+type FileMeta struct {
+    Path   string // 相对项目根
+    Size   int64  // 字节数；由 backend 免费提供（git 取自 ls-tree -l，dir 取自 stat）
     Digest string // backend 定义的内容摘要：git 用 blob sha1，svn/dir 用 sha256
 }
 
@@ -139,7 +193,7 @@ type Source interface {
     // CoveredBy 报告 snap 是否覆盖"最后一次提交/定稿的状态"——**门禁用的谓词**。
     //
     // ⚠️ 它的语义**按 backend 不同**，实现契约测试时要分开断言：
-    //   git/svn：**不碰工作区**。diff --quiet <snap.ID> HEAD（9.5ms，不受 racy 影响）
+    //   git/svn：**不碰工作区**。diff --quiet <idx.ID> HEAD（单项 9.4ms，不受 racy 影响）
     //            → 改了文件但没提交，仍返回 true
     //   dir    ：没有"提交"概念 → 等价于 Changed(snap) 为空
     //            → 改了文件就返回 false
@@ -153,16 +207,32 @@ type Source interface {
 }
 ```
 
-| backend | `Identity` | `Changed` | `Read` | 状态目录 |
+| backend | `Identify` | `CoveredBy` | `Changed` | `Read` | 状态目录 |
 |---|---|---|---|---|
-| **git** | commit sha | `git diff --name-only <sha>` | `git cat-file` | `<git-dir>/idx/` |
-| **svn** | revision 号 | `svn status -q` + 摘要比对 | 工作区文件 | `<wc>/.svn/idx/` |
-| **dir**（无 VCS） | 清单 sha256 | **摘要比对**（§3.3） | 工作区文件 | `<root>/.idx/` |
+| **git** | `rev-parse HEAD` | `diff --quiet <id> HEAD`（**不碰工作区**） | `diff --name-only <id>` + 未跟踪 | `cat-file <rev>:<path>` | `<git-dir>/idx/` |
+| **svn** | `info --show-item revision` | `diff -r <id>`（不碰工作区） | `status -q` + 摘要比对 | 工作区文件 | `<wc>/.svn/idx/` |
+| **dir**（无 VCS） | 清单 sha256 | **等价于 `Changed`**（无"提交"概念） | 与 `idx.Baselines` 逐条比对 | 工作区文件 | `<root>/.idx/` |
+
+### 3.0.1 backend 怎么选
+
+**探测顺序写死**（不猜、不提示、不自动建仓库）：
+
+```
+① --backend=<git|svn|dir>   命令行显式指定，最高优先级
+② config.toml 的 backend=   per-repo 配置
+③ 现场探测：有 .git/ → git ｜ 有 .svn/ → svn ｜ 都没有 → **dir**
+```
+
+- **都不匹配时报错退出**——不会"猜父目录"，也不会自动 `git init`
+- **`src_kind` 与现场不符**（如 INDEX.md 是 git 的，但项目被 `git archive`/zip/cp 丢了 `.git`）
+  → 报 `backend 不符：索引为 git，现场探测为 dir`，**exit 2**，提示 `idx build` 重建。
+  **不静默按 dir 重读**——两者的 `src_id` 语义不同，混用会给出错误结论
+- `--rev` 在 `dir` 下**报错**（exit 2），不静默忽略
 
 > **`dir` 是三个里最重要的**——它覆盖"我拿到一个项目、先让 agent 看懂它"这个最高频场景。
 
 **git 真正提供的不是"版本控制"，而是一个廉价、跨副本稳定、内容寻址的"身份"。**
-这才是它 9.5ms 的来源。没有它，就得付内容哈希的成本（实测见 §3.6）。
+这才是它 9.4ms 的来源。没有它，就得付内容哈希的成本（实测见 §3.7）。
 
 ### 3.1 身份必须是"源的函数"，且**任何副本上都能重算**
 
@@ -219,11 +289,29 @@ git 判定为 **racy**，无法信任 stat 缓存 → 每次 `git diff` 都重�
 
 正确的规则（**这是正确性要求，不是优化**）：
 
+**「命中」的完整定义**（四项全等才算，缺一项都会给出错误的 CLEAN）：
+
+```
+路径键相同 ∧ size 相同 ∧ mtime 相同 ∧ 缓存摘要 == 记录的基线
+```
+
 | 缓存状态 | 动作 |
 |---|---|
-| 命中 且 **缓存摘要 == 记录的基线** | 直接判未变，**跳过哈希** ← 这才是要省的那一步 |
-| 命中 但 **缓存摘要 != 基线** | **重新哈希确认**（可能是真变了，也可能是缓存坏了） |
+| **四项全等** | 直接判未变，**跳过哈希** ← 这才是要省的那一步 |
+| 摘要 != 基线 | **重新哈希确认**（可能是真变了，也可能是缓存坏了） |
+| size 或 mtime 不同 | 哈希 |
 | 未命中 | 哈希 |
+
+> ⚠️ **还差一条 racy 规则，否则会漏报。** 同尺寸 + 同 mtime 内改两次
+> （HFS+ 1s / FAT 2s / 部分 NFS 1s 的 mtime 粒度；即便纳秒级也可能被 `touch -r` 重置）
+> 会走到"四项全等"分支 → 报 CLEAN，而文件其实是脏的。
+> 规则：**记录的 mtime ≥（缓存写入时刻 − 本机文件系统 mtime 粒度）→ 视为可疑，重新哈希**。
+> 粒度在启动时探测一次（写临时文件读回 mtime 求差）。
+> 这正是 git 自己处理 racy 的方式，不加上这一条就是重蹈它的坑。
+
+> **`stat.tsv` 的摘要算法随 `src_kind` 变**：git 存 blob sha1（与 `ls-tree -l` 同源），
+> svn/dir 存 sha256。**两者不能直接比**——"缓存摘要 == 基线"这条在 git 下
+> 只有当缓存也存 blob sha1 时才成立。
 
 加了这条之后，**缓存被写坏只会导致全部重新哈希（变慢），结论永远以 `INDEX.md` 基线为准**。
 实测：篡改缓存后耗时 122ms → 328ms，结论仍然是正确的 `CLEAN`。
@@ -266,6 +354,11 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 - 摘要算法由 backend 决定，`src_kind` 说明用哪种：
   **git 用 blob sha1**（`ls-tree -l` 免费给出）；**svn/dir 用内容 sha256**
 - 人工编辑 `INDEX.md` 改坏了摘要 → 该文件判为"已变"，会重跑一次生成。**不会静默出错**
+- **摘要缺失或格式非法**（解析不出 `^[0-9a-f]{12}$`）→ **同样判为"已变"**，
+  并在 `status --why` 里单独计数 `DIGEST_MISSING`。
+  ⚠️ 这一支早先**没有定义**：原型把它解析成 `None` 后**显式跳过**，
+  于是文件内容真改了仍报 `stale=0`——**静默漏报**，与本节"不会静默出错"的承诺相反。
+- **兜底规则**：解析出的路径若不在覆盖集合里，就把**整行**视为路径并报 `ORPHAN`。
 
 > **摘要同时修掉了 racy git 的冷路径**：全新克隆没有本地 stat 缓存，
 > 但有 `INDEX.md` 里的基线——比较当前摘要与基线即可，324ms；
@@ -338,7 +431,8 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 
 | 场景 | 成本 |
 |---|---|
-| 覆盖谓词（git，提交↔提交） | **9.5ms，不随规模变** |
+| 覆盖谓词单项（git，提交↔提交） | **9.4ms，不随规模变** ← 这是 `idx verify` 的成本，**不是 `idx status` 的** |
+| **完整 `idx status`**（3 子进程） | **41ms（2000 文件）/ 65ms（6,616 文件）** |
 | 工作区谓词（git，正常） | 17.9ms（6,616 文件）/ 34.0ms（16,566） |
 | 工作区谓词（git，**clone 后 racy**） | 64.7ms / **447.3ms** |
 | **自建缓存热路径（端到端）** | **122ms** |
@@ -416,6 +510,20 @@ S?: Redis key 前缀改动会同时影响 api/middleware.go 的登出逻辑 @key
 
    **诚实陈旧 > 静默错误。** 闸门丢弃的单条 `S` 进 `<状态目录>/rejected.tsv` 并在 `idx status` 里计数，
    不改变标记语义——否则按实测失败率（G1 2/16、G2 仅 9/16 特异），标记几乎永远写不进去。
+
+### 4.1.1 条目行的解析规则
+
+```
+## <path> <12hex>
+```
+
+- 摘要取**最后一个空白分隔的 token**，须匹配 `^[0-9a-f]{12}$`
+- 路径含空格 → `rpartition(" ")` 正确处理（实测 `## src/my file.go <digest>` ✓）
+- **无空格的路径** → `rpartition` 返回空 path，整行视为路径 ✓
+- **唯一歧义**：路径含空格、末段恰好是 12 位小写 hex、**且没有摘要**。
+  真实语料 6,616 个文件 **0 例**。兜底：解析出的路径若不在覆盖集合里 →
+  **整行视为路径**并报 `ORPHAN`（可见的异常，而不是静默挂错摘要）
+- **摘要缺失/非法 → 该条判为「已变」**，`status --why` 计数 `DIGEST_MISSING`（见 §3.3）
 
 ### 4.2 字段
 
@@ -517,21 +625,27 @@ sync 结束，进程退出，内存归还
 3. 再不过且原因是"非中文"（没有顿号可截）→ **丢弃整个 `F`**，该文件记失败进
    `rejected.tsv`，**不写标记**。截断过的条目在 `INDEX.md` 里写作 `F!:`，含义见 §4.2。
 
-> ⚠️ **G2③ 的"主类型名"规则实际只在 Java 上成立。** Java 强制"一个公开类型一个同名文件"，
-> 所以"与文件基名同名的声明"是个可靠判据。但：
+> ✅ **更正（2026-10-11 复核）**：早先写过"G2③ 只在 Java 上成立"，**那是错的**。
+> 实测归一化（剥离 `_` `-` `.` 空格后小写）在四种语言上都匹配：
 >
-> | 语言 | 文件基名 | 主类型名 | 匹配？ |
-> |---|---|---|---|
-> | Java | `SampleController.java` | `SampleController` | ✅ |
-> | Python | `foo_bar.py` | `FooBar` | ❌ 命名约定不同 |
-> | Go | `http_server.go` | `HTTPServer` | ❌ Go 没有同名约定 |
-> | TS | `user.service.ts` | `UserService` | ❌ |
+> | 语言 | 文件基名 | 主类型名 | 归一化后 | 匹配 |
+> |---|---|---|---|---|
+> | Java | `SampleController.java` | `SampleController` | `samplecontroller` | ✅ |
+> | Python | `foo_bar.py` | `FooBar` | `foobar` | ✅ |
+> | Go | `http_server.go` | `HTTPServer` | `httpserver` | ✅ |
+> | TS | `user.service.ts` | `UserService` | `userservice` | ✅ |
 >
-> 其他语言会退化到"取文件中第一个顶层类型声明"，**而那往往不是主类型**
-> （Go 常把辅助结构体写在前面）。
-> **M2 用正则起步时的取舍**：非 Java 语言只做"同名匹配"这一半，
-> 匹配不上就**不排除任何类型名**（宁可放过，不可错杀）——
-> 这会让 G2 在非 Java 语言上弱一档，是已知的、明示的降级。
+> **关键是分隔符集合必须包含 `.`**——漏了它 TS 的 `user.service` 就匹配不上。
+>
+> **真正没定义、M2 必须先补的是这四处**（不是"语言差异"）：
+> 1. **每语言的"声明"与"顶层"没有定义**——`class/interface/enum/record/struct/func/def/type/trait`
+>    哪些算？Go 的方法声明、Python 的嵌套 class、Java 的内部类算不算？
+> 2. **无声明文件**——白名单里 `.md .json .yaml .yml .toml .sql .css .html .xml .properties`
+>    既无同名声明、也无"第一个顶层类型声明"，fallback 是空的。此时**不排除任何锚点**。
+> 3. **剥几个扩展名**——`user.service.ts` 剥成 `user.service` 还是 `user`？规格定：**只剥最后一个**。
+> 4. 规范行（fallback 到"第一个顶层类型声明"）与下面的保守规则**对非 Java 给出相反判据**。
+>    定为：**同名匹配不到 → 不排除任何类型名**（宁可放过，不可错杀）；"第一个顶层声明"只作
+>    Java 的兜底，且 M2 若实现不了就整体关闭这一支。
 
 > **G2 只拒"本文件的主类型名"，不拒所有类型名。** 早先写成"类型名默认不作为锚点"是过宽的：
 > 按那个读法，[07 §12.3](docs/research/07-M0基准测试结果.md) 里被评为 ✅ 精确锚点的
@@ -619,11 +733,11 @@ sync 结束，进程退出，内存归还
 | I3 | 无静默丢失 | 任何 `S` 消失必须在墓碑或 `rejected.tsv` 中有记录。⚠️ **这两份状态不随克隆传播**（§2），新克隆上无从判定 → `verify --deep` 必须报 `I3 UNVERIFIABLE`，**不得报通过** |
 | I4 | 最小性 | 未分类为 C1+、**且不因反向引用级联而受影响**的文件，其条目一个字节都不应变。（§7 的 `R` 反向级联是这条的显式例外） |
 | I5 | 标记是断言 | **一次 sync 整体成功**才写标记；写入前重取 `src_id` 指向的状态，已移动则丢弃重算。闸门丢弃单条 `S` **不算**失败（§4.1 规则 3） |
-| I5′ | **摘要与条目同生共死** | 逐条目摘要只在**该文件的条目成功写入后**才更新。整体失败时标记不变，则该次算出的摘要**一并丢弃**——否则下次 `status` 会认为这些文件"未变"，而它们的条目其实没生成 |
+| I5′ | **全有或全无** | `INDEX.md` 的写入是**原子的**（写临时文件 → fsync → rename）。只有"覆盖集合内每个文件都有条目，或被明确记入 `rejected.tsv`/`EXCLUDED`"时才落盘；**部分成功一个字节都不写**，标记与摘要一起保持旧值。<br>已算出的模型产物留在 `~/.cache/idx`（键含 `sha256(内容)+prompt+model`），天然支持重跑续做。<br>⚠️ 早先写成"按文件更新摘要"与 §4.1 规则 3 的"部分成功保持旧值"**直接矛盾**，而且 git 下摘要必须来自某个 revision——写一半会让读取方看到"旧提交里不存在"的摘要，产生伪 STALE。 |
 | I6 | 体积上界 | 500 文件 ≤**100K** token。推导：`F`+`S`(132/101) + `R`+`A`(+90，[07 §5.1](docs/research/07-M0基准测试结果.md) 的加性常数) × 500 × 0.554 → RepoB **61.5K** / RepoA **52.9K**，再加每条目摘要 ~3.3K。**全部是推估**，从未真跑过 500 文件全字段。2026-10-11 决策：样本不足，**先放宽到 100K，收集 ≥5 个真实仓库的分布后再压缩**（[PRD §7.5 D1](PRD.md)） |
 | I7′ | **指纹可重算** | `src_id` 必须能在**任何副本**上独立重算：另一次克隆、导出的压缩包、另一台机器。**不允许任何『别处算不出来』的标识**（tree oid、本机序号、绝对路径）。这是 §3.6 那个缺陷的一般化——同时管住 git / svn / dir 三种 backend |
 | I8 | **门禁无死锁** | 存在一个满足『`src_id` 覆盖 HEAD』的仓库状态使覆盖谓词为空（§3.4）。这条断言的是『门禁可达』，防止再次引入只有 `--no-verify` 能过的门禁 |
-| I9 | **只读** | `status` / `verify` / `read` 不修改仓库里的任何文件，**包括 `.git/index`**（§3.2）。这是门禁可托付的前提 |
+| I9 | **只读**（精确版） | `status` / `verify` / `read` **不修改**：① 任何 VCS 元数据（`.git/index`、`.svn/` 等）② **覆盖集合内的任何文件**。**唯一允许写的是 `<状态目录>/`**（`stat.tsv` / `rejected.tsv` / 锁）。<br>⚠️ 早先写成"不修改仓库里的任何文件"是**过严且自相矛盾**的——stat 缓存在 `<git-dir>/idx/` 里，按字面就不能写，热路径永远不热。 |
 
 > **I7′ 与 I9 来自两次具体事故，各自被提炼成一条一般规则。**
 >
@@ -644,11 +758,12 @@ sync 结束，进程退出，内存归还
 
 | 规则 | 默认值 |
 |---|---|
-| 来源 | **`Source.Files(src_id)`**（§3.0）；git backend 下即 `git ls-tree -r -l <sha>` |
+| 来源 | **`Source.Files(rev)`**（§3.0）。**rev 是必需的**：`status` 必须在 **HEAD** 上枚举，才能发现「本次提交新增、索引里还没有」的文件（`MISSING`）；<br>若在 `idx.ID`（旧提交）上枚举，新增文件根本不在集合里，**`MISSING` 恒为空**。<br>git：`ls-tree -r -l <rev>` ｜ dir：遍历工作区（忽略 rev） |
 | 体积上限 | 单文件 ≤256 KB —— **直接取 `ls-tree -l` 的第 4 列，省掉逐文件 `stat`**。实测 `ls-tree -r` 14.6ms vs `-r -l` 18.7ms：**`-l` 本身要 +4.1ms**（按偏移读对象头），不是零成本 |
 | 后缀白名单 | 代码 + 配置 + 文档。默认：`go py ts tsx js jsx java kt rs rb c h cpp swift md toml yaml yml json xml properties html css scss sql jsp ftl` |
 | 压缩产物 | **`*.min.js` / `*.min.css` 一律排除**——后缀白名单挡不住它们，它们是合法的 `.js` |
 | 路径排除（内置） | `.git` `.svn` `.hg` 等 VCS · `node_modules` `vendor` `bower_components` `third_party` 等**约定俗成的外部依赖目录** · `target` `build` `dist` `DerivedData` `.dart_tool` 等构建产物目录 · `.claude` `.qoder` `.cursor` 等 **agent 工作目录** · `INDEX.md` 自身 |
+| 路径排除（内置之二） | **`<状态目录>`**（`.git/idx/`、`.svn/idx/`、`<root>/.idx/`）——**必须排除，否则写状态就改变清单 → 自漂移**。现在只靠 `.tsv`/`lock` 恰好不在后缀白名单，一旦状态目录里出现 `.json` 就会出事 |
 | 路径排除（用户） | `config.toml` 的 `exclude` 表 |
 | 路径排除（可选预设） | `preset = "vendor-libs"` —— 按**库名目录**排除（`jquery/` `spreadJs/` `codemirror/`…）。**默认不开**：它是启发式，会误杀含库名的自有代码（见 §9.1.1） |
 
@@ -751,14 +866,29 @@ agent 对它们**完全没有认知，而且不知道自己没有**。§9.1.1 �
 > ⚠️ **为什么不能只写 `rejected.tsv`**：它在 `<git-dir>/idx/`，**不随克隆传播**（§2）。
 > 新克隆上排除明细直接消失，而 R10 的验收要求"排除可见"。
 
-**`idx status` 输出**：
+**`idx status` 输出**（**只含结构层**——它拿不到内容层信息，见上表）：
 
 ```
-EXCLUDED    排除 27 个
+EXCLUDED    排除 27 个（结构层）
   ├ 超过体积上限 2 个   FileUtils.java, LinkDetailServiceImpl.java   ← 后缀在白名单内！
-  ├ 二进制       24 个
-  └ 非 UTF-8      1 个
+  ├ 压缩产物     19 个
+  └ 路径排除      6 个
+  （内容层排除 3 个，来自上次 sync：二进制 2 / 非 UTF-8 1）
 ```
+
+> ⚠️ 最后那行是**转述 `INDEX.md` 里 `<!-- idx-excluded -->` 块已记录的数量**，
+> 不是本次 `status` 算出来的。早先的示例直接把「二进制 24 个 / 非 UTF-8 1 个」
+> 写成 status 的输出——**与同一节刚立的规则自相矛盾**（那些数 `status` 技术上拿不到），
+> 而且那两个数字在任何脚本里都产不出来。
+>
+> `<!-- idx-excluded -->` 块的语法（写进 `INDEX.md`，随克隆传播）：
+>
+> ```
+> <!-- idx-excluded
+> 二进制 2
+> non-utf8 1
+> -->
+> ```
 
 **只列"后缀在白名单里、只因体积/二进制被挡掉"的那一类**要单独强调——
 其余（`.png`、`.min.js`）本来就不该进索引，报出来只是噪声；
@@ -786,7 +916,7 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 > | 差集 | 含义 | 动作 |
 > |---|---|---|
 > | 集合有、索引无 | `MISSING` | **必须补进本次 sync**（这就是防盲区的关键一步） |
-> | 索引有、集合无 | `ORPHAN` | 标记待裁决，不静默删除 |
+> | 索引有、集合无 | `ORPHAN` | **下次 `sync` 时移出 `INDEX.md`，并写进 `<状态目录>/retired.tsv` 的墓碑**；在那之前 `status` 一直报 `ORPHAN`。<br>⚠️ 早先只写「标记待裁决」而**没有定义任何清除动作**——`sync` 的动作表只覆盖 `MISSING`，于是 `ORPHAN` 在 `dir` 下是**永久态**（删掉一个源文件后那条幽灵条目永远不会自己消失，除非人工编辑 `INDEX.md`）。这与 §3.4 批判的「任何序列都出不去」是同一类错误。 |
 >
 > 这一步的成本就是一次 `ls-tree -l`（6,616 文件 19.5ms），**不是可省的优化**。
 > 用户改白名单/排除表后同样走这条路径——所以 §9.1.2 说的"规则变更将影响 N 个文件"
@@ -879,6 +1009,29 @@ M1 只实现 `source/gitrepo` / `indexfile` / `drift` / `statcache` 与
 > 而 `dir`（无 VCS）backend 实测可行（热 122ms / 冷 324ms）。
 > 接口先立住，避免以后重写——**这是本项目唯一一处"先抽象、后实现"的例外**，
 > 理由是它已经有一个具体的、被实测验证过的第二个实现者。
+
+## 10.5 已知的规格缺口（尚未定义，动手前先补）
+
+第三轮对抗性审查逐条核对后，以下接口面**还没有定义**。它们不阻塞 M1，
+但会阻塞对应实现，**记在这里以免被当成「已经想清楚了」**：
+
+| # | 缺什么 | 阻塞 | 影响面 |
+|---|---|---|---|
+| **G1** | `--json` 的 schema（命令面出现一次，全文档无字段名） | `idx status --json` | 中 |
+| **G2** | `sync --all`、`build --rev` 的语义 | M2 | 中 |
+| **G3** | `idx cache gc \| stat` 的语义（删什么、打印什么、管 `~/.cache` 还是 `stat.tsv`） | M1.5 | 低 |
+| **G4** | `idx repos` 的输出格式与成本（是否 N 次子进程、失败仓库怎么显示） | R3 验收 | 中 |
+| **G5** | `idx init --hook` 在 `dir` backend 下的行为 | M1.5 | 低 |
+| **G6** | `idx read` 走哪个谓词（§3.4 把它列为工作区谓词的消费者，但 L2 默认不做）+ stdout 精确格式（E2E 要断言） | **M1** | **高** |
+| **G7** | `lock` 的归属：谁拿、拿不到怎么办、超时多少。只读命令**不该**拿锁（违反 I9） | **M1** | 中 |
+| **G8** | `config.toml` 的 schema（键名、匹配语义 glob/前缀/正则、仓库清单、全局 vs per-repo） | R2/R10 的「可配置」验收 | **高** |
+| **G9** | 「待裁决队列」的落地形式（被引用 4 次，§2 布局里没有它） | §7.3 | 中 |
+| **G10** | `idx verify --deep` 不在命令面、不在里程碑，但 I3 依赖它；且 §8 的「逐条检查」对 I4/I5/I5′/I7′/I8/I9 **不成立**——那些是**运行间性质** | I3 的兑现 | 中 |
+| **G11** | 摘要碰撞的兜底：12 hex 在 6,616 文件量级碰撞概率约 8×10⁻⁸（可忽略），但要写明「基线只在**同一文件自身**的基线上比较，不做跨文件去重」 | §3.3 | 低 |
+| **G12** | `~/.cache/idx/<sha256>.json` 的值格式（文件名是 `.json`，值定义成「生成的条目文本本身」） | M2 | 低 |
+
+> **为什么单列一节而不是散在正文**：这些是「还没想」，不是「想清楚了不做」（那是 §11）。
+> 混在一起会让读者以为规格已经完整。
 
 ## 11. 有意不做的事
 

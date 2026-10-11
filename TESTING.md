@@ -53,7 +53,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 
 **S2 只覆盖 `status`/`read` 的工作区谓词。门禁的覆盖谓词不属于 S2**——它是
 `gitrepo` 上的 `(srcCommit, head) → bool`，因为它是**提交↔提交**比对，
-不接收任何工作区数据。两者混用会死锁（[ARCHITECTURE §3.1](ARCHITECTURE.md)），
+不接收任何工作区数据。两者混用会死锁（[ARCHITECTURE §3.4](ARCHITECTURE.md)），
 所以它们在类型上就必须分开：**一个接收工作区路径列表，一个只接收两个 commit sha。**
 
 **S1/S3 是纯函数，是这个项目最该被测满的部分**——它们是正确性的所在，且零依赖。
@@ -77,7 +77,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 
 | 契约 | 断言 |
 |---|---|
-| `Identity()` 稳定 | 同一状态连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
+| `Snapshot().ID` 稳定 | `Identify()` 连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
 | `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0） |
 | `Changed()` 正确 | 改一个文件 → 非空且精确；改回 → 空；复制目录后 → 空 |
 | `CoveredBy()` 的语义**按 backend 分别断言** | **git/svn：改了文件但没提交 → 仍为 true**（不碰工作区，这条是门禁无死锁的契约保证）<br>**dir：改了文件 → 为 false**（没有"提交"概念，`CoveredBy` 等价于 `Changed`） |
@@ -85,7 +85,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作 |
 
 > **`dir` backend 的契约测试同时是 I7′ 的验证场**：把项目目录 `cp -r` 到别处，
-> `Identity()` 必须算出相同的值。这是"索引跟着项目走"能否成立的根本。
+> `Identify()` 必须算出相同的值。这是"索引跟着项目走"能否成立的根本。
 
 ### 4.1 临时 git 仓库（S4-git）
 
@@ -154,15 +154,21 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | 8 | `idx read` | 新鲜度先于内容输出 | M1 | ⬜ |
 | 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ⬜ |
 
-**M1 的完成判据**（避免"做到哪算完"没有答案）：
+### 5.1 里程碑划分（M1 只做 git）
 
-```
-① go test ./... 全绿，纯函数包覆盖率 ≥90%
-② 在真实 git 仓库上：status / read / verify 三个命令可用
-③ 在【无版本控制】的目录上：同上三个命令可用（dir backend）
-④ 契约测试对 git 与 dir 两个 backend 都通过
-⑤ 性能按 backend 分别达标（[PRD R4](PRD.md)）：git L1 ≤150ms；dir L1 ≤300ms（6,616 文件基准）
-```
+⚠️ 早先的 M1 判据里混进了 `dir` backend，而 `dir` 的 `src_id` 是**清单 sha256**——
+**没有 `build` 就产不出一个可校验的 INDEX.md 夹具**，那条判据在 M1 内不可达。
+而且 `build`/`sync` 写作"生成层"，被排在 M2。**两者矛盾，已拆开：**
+
+| 里程碑 | 内容 | 完成判据 |
+|---|---|---|
+| **M1** | git backend + `indexfile` + `drift` + `statcache` + `status`/`verify`/`read` | ① `go test ./...` 全绿，纯函数包 ≥90%<br>② 真实 **git** 仓库上三个命令可用<br>③ 契约测试通过（**只对 git**）<br>④ 完整 `status` ≤150ms（6,616 文件基准） |
+| **M1.5** | **`idx build` 的最小写入路径 + `dir` backend** | ① **无 VCS 目录**上 `build`→`status`→`read` 全链路可用<br>② 契约测试对 **git 与 dir 都通过**<br>③ `cp -r` 到别处后身份仍匹配（I7′）<br>④ dir 热 ≤300ms / 冷 ≤500ms |
+| **M2** | `entry`（三条闸门）+ `modelfile` + `sync` | 见 §6 边界表 |
+| **M3** | `svn` backend | `svn status -q` 的性能实测后定门槛 |
+
+> **`idx build` 从 M2 提前到 M1.5**：它是 `dir` backend 的前置条件，
+> 而且是"写 INDEX.md"的最小路径——没有它，M1.5 的判据全部不可达。
 
 > 切片 4 原为 `WorktreeTree`（临时 index + `write-tree`）。**已删除**：
 > 那条路产生的 tree oid 不被任何 commit 引用，克隆后消失，`idx status` 直接 `fatal: bad object`。
@@ -177,9 +183,9 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 2. 改了一个文件 → 精确报出
 3. **改了又改回（净变化为零）→ CLEAN，不误报** ← 这条区分"内容比对"与"提交列表比对"
 4. 未提交的工作区改动 → 能检出
-5. **未跟踪的新文件 → 报 MISSING，不报 STALE**（见 [ARCHITECTURE §3.2](ARCHITECTURE.md)：
+5. **未跟踪的新文件 → 报 MISSING，不报 STALE**（见 [ARCHITECTURE §3.5](ARCHITECTURE.md)：
    未跟踪文件不属于任何提交，sync 永远覆盖不到它，算作漂移就是永久 STALE）
-6. **`revOK=false`（`src_id` 不在本地）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN。
+6. **`verifiable=false`（`src_id` 不在本地/不可重算）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN。
    触发方式有两种，**都要测**：`git clone --depth=1`，以及
    **`git commit --amend` 改写 `src_id` 指向的提交后 `git gc --prune=now`**——
    后者是日常操作，前者是少数情况
@@ -206,7 +212,7 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | `git clone --local` | 通过——**但这一条不能单独作为证据**，它硬链不可达对象 |
 | **`git clone file://…`** | 通过。**这是唯一能证伪"存了不可达 oid"的用例** |
 | 源仓库 `git gc --prune=now` 后 | 通过 |
-| `git clone --depth=1` | `revOK=false`，走降级路径 |
+| `git clone --depth=1` | `verifiable=false`，走降级路径 |
 | `git worktree add` 出来的工作树 | `status` 可用；`lock` 落在 `--git-dir` |
 | **在子目录（如 `src/`）下调用** | 与在仓库根调用结果一致（`:/` vs `.` 的回归） |
 | **全新 `git clone file://…` 后计时**（不是 `init`+copy） | 工作区谓词慢 3.6–13.2×（racy git）。**性能断言必须用 clone 态仓库**——用 `init`+copy 搭的仓库测会**完全掩盖**这个问题 |

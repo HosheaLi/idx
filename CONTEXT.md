@@ -27,15 +27,15 @@
 实测直接导致无限提交循环。`src_id` 是"源的函数"，同一个提交重跑一百次字节相同，所以安全。
 
 标记里**只能出现可达对象**（commit / tag）。存 `git write-tree` 出来的 tree oid 会让
-每个克隆者拿到 `fatal: bad object`——详见 [ARCHITECTURE §3.4](ARCHITECTURE.md)。
+每个克隆者拿到 `fatal: bad object`——详见 [ARCHITECTURE §3.6](ARCHITECTURE.md)。
 
 ### 数据源（Source）/ backend
 索引对"被索引对象"的**全部依赖**，抽象成一个接口：
-`Kind` / `Identity` / `Files` / `Changed` / `Read`。三个实现：
+`Kind` / `Identify` / `Files` / `Changed` / `CoveredBy` / `Read`。三个实现：
 **git**（commit）、**svn**（revision）、**dir**（无版本控制，用清单摘要）。
 
 > **git 真正提供的不是"版本控制"，而是一个廉价、跨副本稳定、内容寻址的"身份"。**
-> 这才是它 9.5ms 的来源。没有它，就得付内容摘要的成本（122ms 热 / 324ms 冷）。
+> 这才是它 9.4ms 的来源。没有它，就得付内容摘要的成本（122ms 热 / 324ms 冷）。
 > 详见 [ADR-0003](docs/adr/0003-VCS-无关化.md)。
 
 ### 状态标识（src_id）
@@ -92,7 +92,7 @@ G1 锚点存在、G2 锚点特异、G3 禁枚举。
 
 > ❌ **把工作区谓词接到门禁上会死锁**：pre-commit 时工作区必然领先 `src_id`，
 > 而 sync 只能索引已存在的提交，谓词永远非空——用户唯一出路是 `--no-verify`。
-> 完整推导见 [ARCHITECTURE §3.1](ARCHITECTURE.md)。
+> 完整推导见 [ARCHITECTURE §3.4](ARCHITECTURE.md)。
 
 ### 变更分类（C0–C4）
 决定"这次改动该动哪个字段"的确定性预分类。完整定义见 [ARCHITECTURE §7.1](ARCHITECTURE.md)。
