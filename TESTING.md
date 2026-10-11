@@ -135,21 +135,34 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 **垂直切片，不是水平切片**：一个测试 → 一份实现 → 下一片。
 不做"先把测试全写完再写实现"——那验证的是想象出来的行为。
 
-| # | 切片 | 交付 | 状态 |
-|---|---|---|---|
-| 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记，区分"无标记"与"标记损坏" | ✅ 已完成（4 个测试，100% 覆盖） |
-| 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m` | ⬜ |
-| 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | ⬜ |
-| 4 | `source.Snapshot()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | ⬜ |
-| 5 | `drift.Classify` | STALE / MISSING / ORPHAN / UNVERIFIABLE 四类 | ⬜ |
-| 6 | `source.Changed(snap)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | ⬜ |
-| 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | ⬜ |
-| 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | ⬜ |
-| 6d | `source.CoveredBy(snap)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：等价于 Changed | ⬜ |
-| 6e | `source.Read(snap, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | ⬜ |
-| 7 | `idx status` | CLI：漂移报告 + exit code | ⬜ |
-| 8 | `idx read` | 新鲜度先于内容输出 | ⬜ |
-| 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | ⬜ |
+**下表 12 个切片**全部属于 **M1**（确定性层 + 三个只读子命令）。
+M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片在 M2 开工时另立。
+
+| # | 切片 | 交付 | M | 状态 |
+|---|---|---|---|---|
+| 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记（v3），区分"无标记"与"标记损坏" | M1 | ✅ 已完成（含 v3/backend 校验，100% 覆盖） |
+| 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m` | M1 | ⬜ |
+| 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | M1 | ⬜ |
+| 4 | `source.Snapshot()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | M1 | ⬜ |
+| 5 | `drift.Classify` | §9.2 的六种状态 | M1 | ⬜ |
+| 6 | `source.Changed(snap)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | M1 | ⬜ |
+| 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | M1 | ⬜ |
+| 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | M1 | ⬜ |
+| 6d | `source.CoveredBy(snap)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：等价于 Changed | M1 | ⬜ |
+| 6e | `source.Read(snap, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | ⬜ |
+| 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ⬜ |
+| 8 | `idx read` | 新鲜度先于内容输出 | M1 | ⬜ |
+| 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ⬜ |
+
+**M1 的完成判据**（避免"做到哪算完"没有答案）：
+
+```
+① go test ./... 全绿，纯函数包覆盖率 ≥90%
+② 在真实 git 仓库上：status / read / verify 三个命令可用
+③ 在【无版本控制】的目录上：同上三个命令可用（dir backend）
+④ 契约测试对 git 与 dir 两个 backend 都通过
+⑤ 性能：git 的 status ≤150ms；dir 的热 ≤300ms（6,616 文件基准）
+```
 
 > 切片 4 原为 `WorktreeTree`（临时 index + `write-tree`）。**已删除**：
 > 那条路产生的 tree oid 不被任何 commit 引用，克隆后消失，`idx status` 直接 `fatal: bad object`。
