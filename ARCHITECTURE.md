@@ -138,11 +138,13 @@ type Source interface {
 
     // CoveredBy 报告 snap 是否覆盖"最后一次提交/定稿的状态"——**门禁用的谓词**。
     //
-    // 它与 Changed 的关键区别：**不碰工作区**。
-    // git：diff --quiet <snap.ID> HEAD（提交↔提交，9.5ms，不受 racy 影响）
-    // dir：没有"提交"这个概念 → 退化为 Changed(snap) 是否为空（即 L1 == L2）
+    // ⚠️ 它的语义**按 backend 不同**，实现契约测试时要分开断言：
+    //   git/svn：**不碰工作区**。diff --quiet <snap.ID> HEAD（9.5ms，不受 racy 影响）
+    //            → 改了文件但没提交，仍返回 true
+    //   dir    ：没有"提交"概念 → 等价于 Changed(snap) 为空
+    //            → 改了文件就返回 false
     //
-    // 门禁必须用它而不是 Changed（§3.4）：用 Changed 会死锁。
+    // 门禁必须用它而不是 Changed（§3.4）：用 Changed 会死锁（对 git/svn 而言）。
     CoveredBy(ctx context.Context, snap Snapshot) (bool, error)
 
     // Read 读取 snap 对应状态下某文件的内容。

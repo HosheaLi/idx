@@ -80,7 +80,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | `Identity()` 稳定 | 同一状态连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
 | `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0） |
 | `Changed()` 正确 | 改一个文件 → 非空且精确；改回 → 空；复制目录后 → 空 |
-| `CoveredBy()` 不碰工作区 | **改了文件但没提交 → `CoveredBy` 仍为 true**（这条是门禁无死锁的契约保证） |
+| `CoveredBy()` 的语义**按 backend 分别断言** | **git/svn：改了文件但没提交 → 仍为 true**（不碰工作区，这条是门禁无死锁的契约保证）<br>**dir：改了文件 → 为 false**（没有"提交"概念，`CoveredBy` 等价于 `Changed`） |
 | `Read()` 与 `Files()` 对齐 | 每个 `Files()` 返回的路径都能 `Read()` 成功 |
 | **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作 |
 
