@@ -50,5 +50,5 @@
 | `bench_cloud.py` / `cloud_results.json` | 云端 flash 基准与稳定性 |
 | `determinism.py` | 思考模式与确定性 |
 | `flen_sweep.py` / `flen_results.json` | `F` 长度上限的边际信息密度曲线 |
-| `real_scan.py` / `real_results.json` | 真实工程（RepoC）的覆盖集合与谓词实测 |
-| `real_scan.py --help` 三模式 | `scan` 覆盖集合只读扫描 / `build` 建成临时 git 仓库 / `gitbench` 谓词+克隆+gc 基准 |
+| `real_scan.py` / `real_results.json` | 真实工程（RepoC）的全部实测。**JSON 由脚本产出，不是手写** |
+| `real_scan.py <mode>` | `scan` 覆盖集合 / `vendor` L0-L2 分层 / `status` 端到端计时 / `build` 建临时 git 仓库 / `gitbench` 谓词+克隆+gc |

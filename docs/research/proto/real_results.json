@@ -1,35 +1,147 @@
 {
   "measured_at": "2026-10-11",
-  "target": "<redacted-path>",
-  "target_nature": "SVN 工作副本（非 git）；29,294 文件 / 1.7GB / 3,109 个 .java / 19 个 Maven 模块",
+  "generator": "docs/research/proto/real_scan.py（本文件由脚本产出，所有数字可复现）",
+  "target": {
+    "path": "<redacted-path>",
+    "nature": "SVN 工作副本（非 git）",
+    "files": 29294,
+    "size": "1.7GB",
+    "java": 3109,
+    "modules": 19
+  },
+  "规则口径": "ARCHITECTURE §9.1 的当前白名单（含 xml/properties/html/css/scss/sql/jsp/ftl）",
   "scan": {
     "root": "<redacted-path>",
-    "walk_seconds": 0.447,
+    "walk_seconds": 0.544,
     "total_files": 29294,
-    "coverage_files": 4456,
-    "coverage_bytes": 41853783,
+    "coverage_files": 6616,
+    "coverage_bytes": 55842056,
     "excluded": {
-      "后缀不在白名单": 12066,
-      "VCS 元数据": 12718,
-      "超过体积上限": 54
+      "后缀不在白名单": 9688,
+      "vcs": 12718,
+      "agent-dir": 3,
+      "超过体积上限": 70,
+      "压缩产物": 199
     },
     "kept_by_ext": {
       ".java": 3107,
-      ".js": 1262,
-      ".json": 69,
-      ".md": 13,
+      ".html": 1432,
+      ".js": 1112,
+      ".properties": 260,
+      ".xml": 254,
+      ".css": 236,
+      ".scss": 105,
+      ".json": 68,
+      ".jsp": 14,
+      ".md": 11,
+      ".ftl": 10,
       ".yml": 3,
+      ".sql": 2,
       ".ts": 1,
       ".yaml": 1
     }
   },
-  "temp_git_repo": "按覆盖集合复制 4,456 文件 → git init（/tmp/idxreal_repo）",
+  "vendor_layers": {
+    "candidates_ext_only": 6888,
+    "coverage_final": 6616,
+    "layers": {
+      "own": 5951,
+      "L0": 202,
+      "L1": 662,
+      "L2": 73
+    },
+    "samples": {
+      "own": [
+        ".mcp.json",
+        "CLAUDE.md",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>"
+      ],
+      "L0": [
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>"
+      ],
+      "L1": [
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>"
+      ],
+      "L2": [
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>",
+        "<redacted-path>"
+      ]
+    },
+    "L0_pct": 2.9,
+    "L1_pct": 9.6,
+    "L2_pct": 1.1,
+    "own_pct": 86.4,
+    "L0_L1_total": 864,
+    "L0_L1_pct": 12.5
+  },
+  "rule_by_ext": {
+    "own": {
+      ".json": 64,
+      ".md": 9,
+      ".xml": 289,
+      ".java": 2912,
+      ".yml": 3,
+      ".ts": 1,
+      ".yaml": 1,
+      ".properties": 255,
+      ".html": 1378,
+      ".jsp": 9,
+      ".js": 851,
+      ".css": 147,
+      ".scss": 20,
+      ".ftl": 10,
+      ".sql": 2
+    },
+    "agent-dir": {
+      ".json": 1,
+      ".md": 2
+    },
+    "libname-dir": {
+      ".java": 197,
+      ".js": 243,
+      ".css": 81,
+      ".md": 2,
+      ".json": 5,
+      ".scss": 84,
+      ".html": 32,
+      ".xml": 8,
+      ".properties": 5,
+      ".jsp": 5
+    },
+    "libname-file": {
+      ".html": 22,
+      ".js": 40,
+      ".css": 10,
+      ".scss": 1
+    },
+    "minified": {
+      ".js": 179,
+      ".css": 20
+    }
+  },
+  "temp_git_repo": {
+    "path": "<redacted-path>",
+    "built_from": "按覆盖集合复制"
+  },
   "gitbench": {
     "repo": "<redacted-path>",
     "commit": "<redacted-sha>",
     "tracked_files": 4456,
-    "worktree_predicate_ms_clean": 14.7,
-    "coverage_predicate_ms_clean": 10.9,
+    "worktree_predicate_ms_clean": 14.1,
+    "coverage_predicate_ms_clean": 9.5,
     "dirty_worktree_predicate_nonempty": 1,
     "dirty_coverage_predicate_rc": 0,
     "deadlock_demo": "工作区谓词非空(会拦住) 而覆盖谓词 rc=0(放行)。若把工作区谓词接到门禁上：改代码→必然非空→拦住→sync 只能索引已存在的提交→标记不变→谓词仍非空→永久死锁",
@@ -41,7 +153,7 @@
     ],
     "untracked_coverage_rc": 0,
     "net_zero_clean": true,
-    "worktree_predicate_ms_dirty": 14.8,
+    "worktree_predicate_ms_dirty": 14.3,
     "pathspec_dot_from_root": 1,
     "pathspec_dot_from_subdir": 1,
     "pathspec_colon_from_subdir": 1,
@@ -53,39 +165,28 @@
     "worktree_git_dir": "<redacted-path>",
     "worktree_common_dir": "<redacted-path>"
   },
-  "补充实测": {
-    "ls_tree_name_only_ms": 13.1,
-    "ls_tree_with_size_ms": 16.6,
-    "read_3_files_8KB_ms": 0.1,
-    "walk_only_29294_ms": 79,
-    "walk_to_candidates_ms": 296,
-    "candidates_read8KB_ms": 89,
-    "pathspec_dot_from_trunk": "<redacted-path>",
-    "pathspec_colon_from_trunk": "两个都看到",
-    "coverage_min_js": 150,
-    "coverage_vendor_pattern": 1351,
-    "coverage_after_vendor_exclude": 3104,
-    "oversize_whitelisted_ext": 54,
-    "oversize_java": [
-      "FileUtils.java（module_e）",
-      "LinkDetailServiceImpl.java（module_f）"
+  "status_bench": {
+    "repo": "<redacted-path>",
+    "tracked": 4456,
+    "subprocesses": [
+      "ls-tree -r -l",
+      "diff --name-only",
+      "ls-files --others"
     ],
-    "end_to_end_status_p50_ms": 48.4,
-    "end_to_end_status_p95_ms": 49.5,
-    "git_process_spawn_ms": 9.45,
-    "ls_tree_l_gitlink_size_field": "-（非数字，按整数解析会失败）",
-    "ls_tree_separator": "metadata 与 path 之间是 TAB，metadata 内部是空格"
+    "status_p50_ms": 65.9,
+    "status_p95_ms": 77.7,
+    "baseline_git_version_p50_ms": 10.7,
+    "ls_tree_p50_ms": 16.1,
+    "worktree_pred_p50_ms": 13.7,
+    "ls_files_others_p50_ms": 28.7
   },
-  "vendor_污染_修正": {
-    "说明": "第一版用粗粒度路径模式得出 30.3%，逐个核对后证明该模式误杀工程自有代码；以下为修正值",
-    "疑似自有代码": 3781,
-    "第三方库按名字": 518,
-    "压缩产物": 150,
-    "external目录": 7,
-    "该排除合计": 668,
-    "该排除占比": "15.0%",
-    "错误模式的误杀数": 877,
-    "其中工程自有JS": 811,
-    "结论": "不能按静态目录名排除 vendor；误杀代价远大于漏收"
+  "关键数字": {
+    "覆盖集合": 6616,
+    "占全仓": "22.6%",
+    "后缀候选集": 6888,
+    "libname_dir命中": 662,
+    "其中java文件": 197,
+    "minified": 199,
+    "agent_dir": 3
   }
 }

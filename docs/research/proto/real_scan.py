@@ -8,19 +8,66 @@
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 
-# ARCHITECTURE §9.1 的默认规则
+# ARCHITECTURE §9.1 的默认白名单（必须与规格保持同步——口径不一致会让所有百分比失真）
 EXT_WHITELIST = {
     ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".java", ".kt", ".rs", ".rb",
     ".c", ".h", ".cpp", ".swift", ".md", ".toml", ".yaml", ".yml", ".json",
+    ".xml", ".properties", ".html", ".css", ".scss", ".sql", ".jsp", ".ftl",
 }
 SIZE_CAP = 256 * 1024          # 单文件 ≤256 KB
 BINARY_PROBE = 8 * 1024        # 前 8 KB 含 NUL 视为二进制
 # VCS 元数据目录：不属于"代码"，且体量巨大
 VCS_DIRS = {".git", ".svn", ".hg", ".bzr", "CVS"}
+# L0 零争议默认排除（ARCHITECTURE §9.1.1）
+CONVENTIONAL_EXTERNAL = {"node_modules", "vendor", "bower_components", "third_party"}
+AGENT_DIRS = {".claude", ".qoder", ".cursor", ".aider"}
+# L1 启发式：路径里出现已知库名目录（可选预设 preset="vendor-libs"，默认不开）
+LIB_DIR_RE = re.compile(
+    r"/(jquery|codemirror|webuploader|spreadjs|bootstrap|layui|echarts|moment|"
+    r"ztree|ueditor|kindeditor|highcharts|font-?awesome|tinymce|ckeditor|"
+    r"third-party)[^/]*/", re.I)
+MINIFIED_RE = re.compile(r"\.min\.(js|css)$", re.I)
+
+
+def is_minified(rel):
+    """压缩产物：大小写不敏感（`.MIN.JS` 必须也被挡掉）。"""
+    return bool(MINIFIED_RE.search(rel))
+
+
+def excluded_by_path(rel):
+    """L0 路径排除：只放零争议规则。返回命中的规则名或 None。"""
+    parts = set(rel.split(os.sep))
+    if parts & VCS_DIRS:
+        return "vcs"
+    if parts & CONVENTIONAL_EXTERNAL:
+        return "conventional-external"
+    if parts & AGENT_DIRS:
+        return "agent-dir"
+    return None
+
+
+def classify_vendor(rel):
+    """把覆盖集合内的文件分成 L0 / L1 / L2（见 ARCHITECTURE §9.1.1）。
+
+    这是一份**可被质疑的启发式**——它的价值不在于判得准，而在于口径固定、
+    可复现、可替换。任何"vendor 比例"的结论都必须注明用的是哪一版规则。
+    """
+    if is_minified(rel):
+        return "L0"
+    if excluded_by_path(rel):
+        return "L0"
+    if LIB_DIR_RE.search(rel):
+        return "L1"
+    base = os.path.basename(rel)
+    if re.search(r"jquery|codemirror|spread|moment|axios|video\.js|viewer\.js",
+                 base, re.I):
+        return "L2"
+    return "own"
 
 
 def classify(rel, full):
@@ -33,12 +80,14 @@ def classify(rel, full):
     base = os.path.basename(rel)
     if base == "INDEX.md":
         return False, "自产物"
-    parts = set(rel.split(os.sep))
-    if parts & VCS_DIRS:
-        return False, "VCS 元数据"
-    ext = os.path.splitext(base)[1].lower()
+    why = excluded_by_path(rel)
+    if why:
+        return False, why
+    ext = os.path.splitext(base)[1].lower()   # 必须 lower()，否则 Foo.JS 漏网
     if ext not in EXT_WHITELIST:
         return False, "后缀不在白名单"
+    if is_minified(rel):
+        return False, "压缩产物"
     try:
         size = os.path.getsize(full)
     except OSError:
@@ -223,12 +272,100 @@ def gitbench(repo):
     return res
 
 
+def vendor_layers(root):
+    """对**通过后缀白名单的候选集**做 L0/L1/L2/own 分层（§9.1.1）。
+
+    ⚠️ 分母必须是"候选集"（后缀通过），**不能是最终覆盖集合**——
+    因为 L0（`*.min.*`、约定外部目录）本来就被默认规则排除掉了，
+    在最终集合里统计 L0 恒为 0，那是口径错误，不是结论。
+    """
+    import collections
+    layers = collections.Counter()
+    samples = collections.defaultdict(list)
+    candidates = final = 0
+    for dirpath, _, filenames in os.walk(root):
+        for name in filenames:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, root)
+            base = os.path.basename(rel)
+            if base == "INDEX.md":
+                continue
+            if os.path.splitext(base)[1].lower() not in EXT_WHITELIST:
+                continue
+            if set(rel.split(os.sep)) & VCS_DIRS:
+                continue
+            candidates += 1
+            layer = classify_vendor(rel)
+            layers[layer] += 1
+            if len(samples[layer]) < 5:
+                samples[layer].append(rel)
+            if classify(rel, full)[0]:
+                final += 1
+    out = {"candidates_ext_only": candidates, "coverage_final": final,
+           "layers": dict(layers), "samples": dict(samples)}
+    pct = (lambda n: round(n / candidates * 100, 1) if candidates else 0.0)
+    for k in ("L0", "L1", "L2", "own"):
+        out[f"{k}_pct"] = pct(layers.get(k, 0))
+    out["L0_L1_total"] = layers.get("L0", 0) + layers.get("L1", 0)
+    out["L0_L1_pct"] = pct(out["L0_L1_total"])
+    return out
+
+
+def status_bench(repo, repeat=30):
+    """端到端 `idx status` 计时。
+
+    **必须显式列出跑的是哪几个子进程**——否则数字无法被复核。
+    status 的完整子进程集合（ARCHITECTURE §3.1 / TESTING 切片 5）：
+      ① git ls-tree -r -l <src_commit>            覆盖集合
+      ② git diff --name-only <src_commit> -- :/    工作区谓词
+      ③ git ls-files --others --exclude-standard   未跟踪 → MISSING
+    """
+    git = lambda *a: sh(repo, "git", "-c", "core.quotepath=false", *a)
+    base = git("rev-parse", "HEAD").stdout.strip()
+
+    def once():
+        git("ls-tree", "-r", "-l", base)
+        git("diff", "--name-only", base, "--", ":/", ":(exclude)INDEX.md")
+        git("ls-files", "--others", "--exclude-standard")
+
+    def timeit_n(fn, n=repeat):
+        fn()
+        ts = []
+        for _ in range(n):
+            t = time.perf_counter()
+            fn()
+            ts.append((time.perf_counter() - t) * 1000)
+        ts.sort()
+        return round(ts[len(ts) // 2], 1), round(ts[int(n * 0.95) - 1], 1)
+
+    def spawn_only():
+        sh(repo, "git", "--version")
+
+    res = {"repo": repo, "tracked": len(git("ls-files").stdout.splitlines()),
+           "subprocesses": ["ls-tree -r -l", "diff --name-only", "ls-files --others"]}
+    res["status_p50_ms"], res["status_p95_ms"] = timeit_n(once)
+    res["baseline_git_version_p50_ms"], _ = timeit_n(spawn_only)
+    # 各单项，便于对照
+    res["ls_tree_p50_ms"], _ = timeit_n(lambda: git("ls-tree", "-r", "-l", base))
+    res["worktree_pred_p50_ms"], _ = timeit_n(
+        lambda: git("diff", "--name-only", base, "--", ":/", ":(exclude)INDEX.md"))
+    res["ls_files_others_p50_ms"], _ = timeit_n(
+        lambda: git("ls-files", "--others", "--exclude-standard"))
+    return res
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
     if sys.argv[1] == "scan":
         print(json.dumps(scan(sys.argv[2]), ensure_ascii=False, indent=2))
+        return 0
+    if sys.argv[1] == "vendor" and len(sys.argv) >= 4:
+        print(json.dumps(vendor_layers(sys.argv[2]), ensure_ascii=False, indent=2))
+        return 0
+    if sys.argv[1] == "status" and len(sys.argv) >= 4:
+        print(json.dumps(status_bench(sys.argv[2]), ensure_ascii=False, indent=2))
         return 0
     if sys.argv[1] == "build" and len(sys.argv) >= 4:
         n = build(sys.argv[2], sys.argv[3])
