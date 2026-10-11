@@ -1,17 +1,20 @@
 {
   "measured_at": "2026-10-11",
-  "generator": "docs/research/proto/real_scan.py —— 本文件由脚本产出，全部数字可复现",
+  "generator": "docs/research/proto/real_scan.py —— 全部数字由脚本产出，可复现",
   "target": {
     "path": "<redacted-path>",
     "nature": "SVN 工作副本（非 git）",
     "files": 29294,
     "size": "1.7GB",
-    "java": 3109
+    "java": 3109,
+    "maven_modules": 39,
+    "svn_files": 12718,
+    "svn_pristine": 12714
   },
   "规则口径": "ARCHITECTURE §9.1 当前白名单",
   "scan": {
     "root": "<redacted-path>",
-    "walk_seconds": 0.483,
+    "walk_seconds": 0.488,
     "total_files": 29294,
     "coverage_files": 6616,
     "coverage_bytes": 55842056,
@@ -131,52 +134,100 @@
       ".css": 20
     }
   },
-  "temp_git_repo": {
-    "path": "<redacted-path>",
-    "files": 6617
-  },
-  "status_bench": {
-    "repo": "<redacted-path>",
-    "tracked": 6616,
-    "subprocesses": [
-      "ls-tree -r -l",
-      "diff --name-only",
-      "ls-files --others"
-    ],
-    "status_p50_ms": 71.8,
-    "status_p95_ms": 89.5,
-    "baseline_git_version_p50_ms": 8.9,
-    "ls_tree_p50_ms": 19.5,
-    "worktree_pred_p50_ms": 18.1,
-    "ls_files_others_p50_ms": 36.3
-  },
   "gitbench": {
     "repo": "<redacted-path>",
     "commit": "<redacted-sha>",
     "tracked_files": 6616,
-    "worktree_predicate_ms_clean": 17.8,
-    "coverage_predicate_ms_clean": 9.5,
+    "worktree_predicate_ms_clean": 17.3,
+    "coverage_predicate_ms_clean": 9.1,
     "dirty_worktree_predicate_nonempty": 1,
     "dirty_coverage_predicate_rc": 0,
-    "deadlock_demo": "工作区谓词非空(会拦住) 而覆盖谓词 rc=0(放行)。若把工作区谓词接到门禁上：改代码→必然非空→拦住→sync 只能索引已存在的提交→标记不变→谓词仍非空→永久死锁",
-    "untracked_in_diff": [
+    "coverage_predicate_rc_after_commit": 1,
+    "coverage_changed_after_commit": [
       "<redacted-path>"
     ],
+    "deadlock_demo": "工作区谓词非空(会拦住) 而覆盖谓词 rc=0(放行)。若把工作区谓词接到门禁上：改代码→必然非空→拦住→sync 只能索引已存在的提交→标记不变→谓词仍非空→永久死锁",
+    "untracked_paths_seen_by_diff": [],
     "untracked_via_ls_files": [
       "NEW_UNTRACKED.java"
     ],
     "untracked_coverage_rc": 0,
     "net_zero_clean": true,
-    "worktree_predicate_ms_dirty": 17.6,
+    "worktree_predicate_ms_dirty": 17.9,
     "pathspec_dot_from_root": 1,
     "pathspec_dot_from_subdir": 1,
     "pathspec_colon_from_subdir": 1,
-    "clone_file_scheme_ok": false,
     "clone_files": 6616,
     "clone_predicate_rc": 0,
     "status_after_gc_rc": 0,
     "worktree_git_is_file": true,
     "worktree_git_dir": "<redacted-path>",
     "worktree_common_dir": "<redacted-path>"
+  },
+  "status_bench": {
+    "6616_init_copy": {
+      "repo": "<redacted-path>",
+      "tracked": 6616,
+      "subprocesses": [
+        "ls-tree -r -l",
+        "diff --name-only",
+        "ls-files --others"
+      ],
+      "note": "clone/checkout 后 git 处于 racy 态，工作区谓词会慢数倍；本函数不做 update-index --refresh，测的就是原始态",
+      "status_p50_ms": 71.4,
+      "status_p95_ms": 72.6,
+      "baseline_git_version_p50_ms": 8.3,
+      "ls_tree_p50_ms": 18.5,
+      "worktree_pred_p50_ms": 17.9,
+      "ls_files_others_p50_ms": 35.2
+    },
+    "6616_fresh_clone": {
+      "repo": "<redacted-path>",
+      "tracked": 6616,
+      "subprocesses": [
+        "ls-tree -r -l",
+        "diff --name-only",
+        "ls-files --others"
+      ],
+      "note": "clone/checkout 后 git 处于 racy 态，工作区谓词会慢数倍；本函数不做 update-index --refresh，测的就是原始态",
+      "status_p50_ms": 118.5,
+      "status_p95_ms": 124.2,
+      "baseline_git_version_p50_ms": 8.8,
+      "ls_tree_p50_ms": 18.4,
+      "worktree_pred_p50_ms": 64.7,
+      "ls_files_others_p50_ms": 35.5
+    },
+    "16566_realistic_shape": {
+      "repo": "<redacted-path>",
+      "tracked": 16566,
+      "subprocesses": [
+        "ls-tree -r -l",
+        "diff --name-only",
+        "ls-files --others"
+      ],
+      "note": "clone/checkout 后 git 处于 racy 态，工作区谓词会慢数倍；本函数不做 update-index --refresh，测的就是原始态",
+      "status_p50_ms": 128.4,
+      "status_p95_ms": 134.6,
+      "baseline_git_version_p50_ms": 8.3,
+      "ls_tree_p50_ms": 33.6,
+      "worktree_pred_p50_ms": 34.0,
+      "ls_files_others_p50_ms": 63.9
+    },
+    "16566_realistic_fresh_clone": {
+      "repo": "<redacted-path>",
+      "tracked": 16566,
+      "subprocesses": [
+        "ls-tree -r -l",
+        "diff --name-only",
+        "ls-files --others"
+      ],
+      "note": "clone/checkout 后 git 处于 racy 态，工作区谓词会慢数倍；本函数不做 update-index --refresh，测的就是原始态",
+      "status_p50_ms": 545.3,
+      "status_p95_ms": 556.3,
+      "baseline_git_version_p50_ms": 8.6,
+      "ls_tree_p50_ms": 33.7,
+      "worktree_pred_p50_ms": 447.3,
+      "ls_files_others_p50_ms": 58.5
+    }
   }
 }

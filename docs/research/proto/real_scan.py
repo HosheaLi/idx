@@ -179,6 +179,9 @@ def gitbench(repo):
     import shutil
     res = {"repo": repo}
     git = lambda *a, **k: sh(repo, "git", "-c", "core.quotepath=false", *a, **k)
+    # `git diff --quiet` 有差异时返回 1——那是**期望结果**，不能当异常
+    quiet = lambda *a: sh(repo, "git", "-c", "core.quotepath=false",
+                          "diff", "--quiet", *a, check=False).returncode
 
     # 清理上次运行的产物，让脚本幂等
     for stale in (repo + "_clone", repo + "_wt"):
@@ -198,8 +201,7 @@ def gitbench(repo):
     _, ms = timeit(lambda: git("diff", "--name-only", base, "--", ":/",
                                ":(exclude)INDEX.md").stdout)
     res["worktree_predicate_ms_clean"] = ms
-    _, ms = timeit(lambda: git("diff", "--quiet", base, "HEAD", "--", ":/",
-                               ":(exclude)INDEX.md").returncode)
+    _, ms = timeit(lambda: quiet(base, "HEAD", "--", ":/", ":(exclude)INDEX.md"))
     res["coverage_predicate_ms_clean"] = ms
 
     # ---- 死锁复现：改一个文件 ----
@@ -212,6 +214,15 @@ def gitbench(repo):
     dirty_cov = git("diff", "--quiet", base, "HEAD", "--", ":/", ":(exclude)INDEX.md").returncode
     res["dirty_worktree_predicate_nonempty"] = len(dirty_wt)
     res["dirty_coverage_predicate_rc"] = dirty_cov  # 0 = 放行
+    # 覆盖谓词的全部意义在"新提交产生后才变非空"——必须真的提交一次才算验证
+    sh(repo, "git", "add", "-A")
+    sh(repo, "git", "commit", "-q", "-m", "adv-probe: 覆盖谓词转非空验证")
+    new_head = git("rev-parse", "HEAD").stdout.strip()
+    res["coverage_predicate_rc_after_commit"] = quiet(
+        base, new_head, "--", ":/", ":(exclude)INDEX.md")
+    res["coverage_changed_after_commit"] = git(
+        "diff", "--name-only", base, new_head, "--", ":/").stdout.split()
+    sh(repo, "git", "reset", "-q", "--hard", base)
     res["deadlock_demo"] = (
         "工作区谓词非空(会拦住) 而覆盖谓词 rc=0(放行)。"
         "若把工作区谓词接到门禁上：改代码→必然非空→拦住→sync 只能索引已存在的提交"
@@ -220,9 +231,12 @@ def gitbench(repo):
     # 未跟踪文件：只在 worktree 谓词里出现，不进覆盖谓词
     untracked = os.path.join(repo, "NEW_UNTRACKED.java")
     open(untracked, "w").write("class NewUntracked {}\n")
-    res["untracked_in_diff"] = git("diff", "--name-only", base, "--", ":/").stdout.split()
+    # 这一行必须**排除那个被改的已跟踪 victim**，否则会把 victim 误当未跟踪证据
+    res["untracked_paths_seen_by_diff"] = [
+        p for p in git("diff", "--name-only", base, "--", ":/").stdout.split()
+        if p == "NEW_UNTRACKED.java"]
     res["untracked_via_ls_files"] = git("ls-files", "--others", "--exclude-standard").stdout.split()
-    res["untracked_coverage_rc"] = git("diff", "--quiet", base, "HEAD", "--", ":/").returncode
+    res["untracked_coverage_rc"] = quiet(base, "HEAD", "--", ":/")
     os.remove(untracked)
 
     # 净零回退
@@ -256,12 +270,15 @@ def gitbench(repo):
 
     # ---- 可达性：file:// 克隆 与 gc ----
     cl = repo + "_clone"
+    shutil.rmtree(cl, ignore_errors=True)
     sh("/tmp", "git", "clone", "-q", "file://" + repo, cl)
-    res["clone_file_scheme_ok"] = os.path.exists(os.path.join(cl, "ls-files"))
+    # 注意：这里只有"能不能跑通"（正确性），**耗时另测**——clone 后 git 处于
+    # racy 状态，工作区谓词会慢数倍，必须单独计时（见 status_bench 的 clone 参数）
     res["clone_files"] = len(sh(cl, "git", "ls-files").stdout.splitlines())
-    res["clone_predicate_rc"] = sh(cl, "git", "diff", "--quiet", base, "HEAD", "--", ":/").returncode
+    res["clone_predicate_rc"] = sh(cl, "git", "diff", "--quiet", base, "HEAD", "--", ":/",
+                                   check=False).returncode
     sh(repo, "git", "gc", "-q", "--prune=now")
-    res["status_after_gc_rc"] = git("diff", "--quiet", base, "HEAD", "--", ":/").returncode
+    res["status_after_gc_rc"] = quiet(base, "HEAD", "--", ":/")
 
     # worktree
     wt = repo + "_wt"
@@ -311,7 +328,7 @@ def vendor_layers(root):
     return out
 
 
-def status_bench(repo, repeat=30):
+def status_bench(repo, repeat=30, clone=None):
     """端到端 `idx status` 计时。
 
     **必须显式列出跑的是哪几个子进程**——否则数字无法被复核。
@@ -320,6 +337,7 @@ def status_bench(repo, repeat=30):
       ② git diff --name-only <src_commit> -- :/    工作区谓词
       ③ git ls-files --others --exclude-standard   未跟踪 → MISSING
     """
+    repo = clone or repo
     git = lambda *a: sh(repo, "git", "-c", "core.quotepath=false", *a)
     base = git("rev-parse", "HEAD").stdout.strip()
 
@@ -342,7 +360,9 @@ def status_bench(repo, repeat=30):
         sh(repo, "git", "--version")
 
     res = {"repo": repo, "tracked": len(git("ls-files").stdout.splitlines()),
-           "subprocesses": ["ls-tree -r -l", "diff --name-only", "ls-files --others"]}
+           "subprocesses": ["ls-tree -r -l", "diff --name-only", "ls-files --others"],
+           "note": "clone/checkout 后 git 处于 racy 态，工作区谓词会慢数倍；"
+                   "本函数不做 update-index --refresh，测的就是原始态"}
     res["status_p50_ms"], res["status_p95_ms"] = timeit_n(once)
     res["baseline_git_version_p50_ms"], _ = timeit_n(spawn_only)
     # 各单项，便于对照
@@ -364,8 +384,10 @@ def main():
     if sys.argv[1] == "vendor" and len(sys.argv) >= 4:
         print(json.dumps(vendor_layers(sys.argv[2]), ensure_ascii=False, indent=2))
         return 0
-    if sys.argv[1] == "status" and len(sys.argv) >= 4:
-        print(json.dumps(status_bench(sys.argv[2]), ensure_ascii=False, indent=2))
+    if sys.argv[1] == "status" and len(sys.argv) >= 3:
+        repeat = int(sys.argv[3]) if len(sys.argv) >= 4 else 30
+        clone = sys.argv[4] if len(sys.argv) >= 5 else None
+        print(json.dumps(status_bench(sys.argv[2], repeat, clone), ensure_ascii=False, indent=2))
         return 0
     if sys.argv[1] == "build" and len(sys.argv) >= 4:
         n = build(sys.argv[2], sys.argv[3])

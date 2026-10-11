@@ -174,6 +174,14 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 | `git clone --depth=1` | `revOK=false`，走降级路径 |
 | `git worktree add` 出来的工作树 | `status` 可用；`lock` 落在 `--git-dir` |
 | **在子目录（如 `src/`）下调用** | 与在仓库根调用结果一致（`:/` vs `.` 的回归） |
+| **全新 `git clone file://…` 后计时**（不是 `init`+copy） | 工作区谓词慢 3.6–13.2×（racy git）。**性能断言必须用 clone 态仓库**——用 `init`+copy 搭的仓库测会**完全掩盖**这个问题 |
+| 真实形态目录树（多级子目录、混合文件） | `ls-files --others` 的成本随目录形态走，**只测合成平面仓库会低估**（同 1.7 万文件，真实形态慢 70%） |
+
+> **性能断言的夹具纪律**（本轮踩过的坑）：测 `status` 耗时**必须**用
+> (a) 真实形态的目录树，不能是合成平面小文件；
+> (b) **`git clone` 出来的仓库**，不能是 `git init`+复制；
+> (c) 用 `real_scan.py status` 的**同一组子进程**，且逐条打印子进程清单。
+> 三条缺一条，数字就不可信——本轮三次性能结论都是这样被推翻的。
 
 **切片 6 起需要 E2E 夹具**：在临时仓库里放一个带标记的 `INDEX.md`，跑 CLI，断言 stdout 与 exit code。
 
