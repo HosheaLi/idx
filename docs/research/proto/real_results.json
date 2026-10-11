@@ -1,18 +1,17 @@
 {
   "measured_at": "2026-10-11",
-  "generator": "docs/research/proto/real_scan.py（本文件由脚本产出，所有数字可复现）",
+  "generator": "docs/research/proto/real_scan.py —— 本文件由脚本产出，全部数字可复现",
   "target": {
     "path": "<redacted-path>",
     "nature": "SVN 工作副本（非 git）",
     "files": 29294,
     "size": "1.7GB",
-    "java": 3109,
-    "modules": 19
+    "java": 3109
   },
-  "规则口径": "ARCHITECTURE §9.1 的当前白名单（含 xml/properties/html/css/scss/sql/jsp/ftl）",
+  "规则口径": "ARCHITECTURE §9.1 当前白名单",
   "scan": {
     "root": "<redacted-path>",
-    "walk_seconds": 0.544,
+    "walk_seconds": 0.483,
     "total_files": 29294,
     "coverage_files": 6616,
     "coverage_bytes": 55842056,
@@ -134,13 +133,28 @@
   },
   "temp_git_repo": {
     "path": "<redacted-path>",
-    "built_from": "按覆盖集合复制"
+    "files": 6617
+  },
+  "status_bench": {
+    "repo": "<redacted-path>",
+    "tracked": 6616,
+    "subprocesses": [
+      "ls-tree -r -l",
+      "diff --name-only",
+      "ls-files --others"
+    ],
+    "status_p50_ms": 71.8,
+    "status_p95_ms": 89.5,
+    "baseline_git_version_p50_ms": 8.9,
+    "ls_tree_p50_ms": 19.5,
+    "worktree_pred_p50_ms": 18.1,
+    "ls_files_others_p50_ms": 36.3
   },
   "gitbench": {
     "repo": "<redacted-path>",
     "commit": "<redacted-sha>",
-    "tracked_files": 4456,
-    "worktree_predicate_ms_clean": 14.1,
+    "tracked_files": 6616,
+    "worktree_predicate_ms_clean": 17.8,
     "coverage_predicate_ms_clean": 9.5,
     "dirty_worktree_predicate_nonempty": 1,
     "dirty_coverage_predicate_rc": 0,
@@ -153,40 +167,16 @@
     ],
     "untracked_coverage_rc": 0,
     "net_zero_clean": true,
-    "worktree_predicate_ms_dirty": 14.3,
+    "worktree_predicate_ms_dirty": 17.6,
     "pathspec_dot_from_root": 1,
     "pathspec_dot_from_subdir": 1,
     "pathspec_colon_from_subdir": 1,
     "clone_file_scheme_ok": false,
-    "clone_files": 4456,
+    "clone_files": 6616,
     "clone_predicate_rc": 0,
     "status_after_gc_rc": 0,
     "worktree_git_is_file": true,
     "worktree_git_dir": "<redacted-path>",
     "worktree_common_dir": "<redacted-path>"
-  },
-  "status_bench": {
-    "repo": "<redacted-path>",
-    "tracked": 4456,
-    "subprocesses": [
-      "ls-tree -r -l",
-      "diff --name-only",
-      "ls-files --others"
-    ],
-    "status_p50_ms": 65.9,
-    "status_p95_ms": 77.7,
-    "baseline_git_version_p50_ms": 10.7,
-    "ls_tree_p50_ms": 16.1,
-    "worktree_pred_p50_ms": 13.7,
-    "ls_files_others_p50_ms": 28.7
-  },
-  "关键数字": {
-    "覆盖集合": 6616,
-    "占全仓": "22.6%",
-    "后缀候选集": 6888,
-    "libname_dir命中": 662,
-    "其中java文件": 197,
-    "minified": 199,
-    "agent_dir": 3
   }
 }
