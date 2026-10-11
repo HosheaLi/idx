@@ -34,14 +34,25 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | # | Seam | 形态 | 测试类型 | 为什么是它 |
 |---|---|---|---|---|
 | **S1** | `internal/indexfile` | **纯函数**：文本进、结构出 | Unit | `INDEX.md` 的格式契约；漂移检测与闸门都依赖它 |
-| **S2** | `internal/drift` | **纯函数**：`(rec, cur string, changed []string) → []string` | Unit | 漂移规则本身。**把 git 的输入作为参数传入，因此不需要真仓库** |
-| **S3** | `internal/entry` 闸门 | **纯函数**：`(F, []S, src []byte) → []Violation` | Unit | 三条机械闸门；纯判定，零 IO |
-| **S4** | `internal/gitrepo` | **接口**，唯一调 `os/exec git` 的地方 | Integration | 真 git 行为（树指纹、diff、rename），用临时仓库测 |
+| **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, revOK bool) → Report` | Unit | 漂移**分类规则**。git 的输出作为参数传入，因此不需要真仓库 |
+| **S3** | `internal/entry` 闸门 | **纯函数**：`(path, f string, ss []S, src []byte) → []Violation` | Unit | 三条机械闸门；纯判定，零 IO。**`path` 是必需的**——G2③ 要拿文件基名判断"主类型名"，早先漏了它，那条闸门按签名根本写不出来 |
+| **S4** | `internal/gitrepo` | **接口**，唯一调 `os/exec git` 的地方 | Integration | 真 git 行为（可达性、diff、rename），用临时仓库测 |
 | **S5** | CLI | `idx <cmd>` 的 stdout + exit code | E2E | 只覆盖关键路径，不重复单元测试已覆盖的分支 |
 
-**S2 的设计是这个分层的关键**：`drift.Compute` 不自己调 git，而是接收
-`rec`（标记里的 src_tree）、`cur`（当前树指纹）、`changed`（git diff 的结果）。
-于是漂移规则的全部边界情况都能用一个字符串测试表达，不需要仓库夹具。
+**S2 的设计是这个分层的关键**：`drift` 不自己调 git，而是接收
+`indexed`（`INDEX.md` 里的路径）、`coverage`（覆盖集合）、`changed`（`git diff` 的结果）、
+`revOK`（`src_commit` 是否在本地可达）。
+于是 STALE / MISSING / ORPHAN / UNVERIFIABLE 四种结论的全部边界情况
+都能用字符串切片测出来，不需要仓库夹具。
+
+> 原设计把 S2 定为 `(rec, cur string, changed []string)`，其中 `cur` 是一个 tree oid。
+> **那个签名本身就是缺陷的载体**——它假设存在一个"当前树的 oid"，而那个 oid 在克隆后不存在。
+> 现在 git 的产出全部是**路径列表**与**布尔可达性**，不可能再藏这种假设。
+
+**S2 只覆盖 `status`/`read` 的工作区谓词。门禁的覆盖谓词不属于 S2**——它是
+`gitrepo` 上的 `(srcCommit, head) → bool`，因为它是**提交↔提交**比对，
+不接收任何工作区数据。两者混用会死锁（[ARCHITECTURE §3.1](ARCHITECTURE.md)），
+所以它们在类型上就必须分开：**一个接收工作区路径列表，一个只接收两个 commit sha。**
 
 **S1/S3 是纯函数，是这个项目最该被测满的部分**——它们是正确性的所在，且零依赖。
 
@@ -77,6 +88,18 @@ dir, err := filepath.EvalSymlinks(t.TempDir())
 夹具里统一设 `core.quotepath=false`：否则非 ASCII 路径会被 git 转义成 `\345\233\276...`，
 而我们的语料里有中文文件名。这条也是在实测中发现的。
 
+**⚠️ 克隆测试必须用 `file://`，不能用 `--local`（默认的本地路径克隆）。**
+`--local` 硬链源仓库的**全部**对象，包括不被任何 ref 引用的不可达对象——
+于是"把不可达 oid 写进标记"这类缺陷在测试里完全看不见。调研阶段的
+"全新克隆 CLEAN 25ms"就是这么测出来的，掩盖了 C1（见 [ARCHITECTURE §3.4](ARCHITECTURE.md)）。
+
+```go
+// 错：硬链全部对象，含不可达对象
+exec.Command("git", "clone", srcDir, dstDir)
+// 对：走真正的对象传输，只带走可达对象
+exec.Command("git", "clone", "file://"+srcDir, dstDir)
+```
+
 ### 4.2 测试之间不共享可变状态
 
 每个测试自建临时仓库，`t.Cleanup` 清理。禁止包级共享的可变夹具。
@@ -85,7 +108,7 @@ dir, err := filepath.EvalSymlinks(t.TempDir())
 
 | 依赖 | 处理 |
 |---|---|
-| git | **不 mock**。用真仓库——git 的真实行为（rename 检测、树指纹）正是要测的东西 |
+| git | **不 mock**。用真仓库——git 的真实行为（对象可达性、rename 检测、`file://` 克隆）正是要测的东西 |
 | 模型 | **必须 mock**。`model.Client` 是接口，测试里用固定返回的 stub |
 | 网络 | 测试中禁止真实网络调用 |
 
@@ -99,18 +122,55 @@ dir, err := filepath.EvalSymlinks(t.TempDir())
 | 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记，区分"无标记"与"标记损坏" | ✅ 已完成（4 个测试，100% 覆盖） |
 | 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m` | ⬜ |
 | 3 | `ParseEntries` / `FormatEntries` | 条目读写 | ⬜ |
-| 4 | `gitrepo.WorktreeTree` | 干净走 `HEAD^{tree}` 快路径，脏走临时 index | ⬜ |
-| 5 | `drift.Compute` | 漂移集合，覆盖四种场景 | ⬜ |
-| 6 | `idx status` | CLI：漂移报告 + exit code | ⬜ |
-| 7 | `idx read` | 新鲜度先于内容输出 | ⬜ |
-| 8 | `idx verify` | 门禁语义（有漂移 → exit 1） | ⬜ |
+| 4 | `gitrepo.ChangedFiles(rev)` | `git diff --name-only <rev>` + 未跟踪文件 + **`git cat-file -e` 可达性探测** | ⬜ |
+| 5 | `drift.Classify` | STALE / MISSING / ORPHAN / UNVERIFIABLE 四类 | ⬜ |
+| 6 | `gitrepo.CoveredBy(src, head)` | **覆盖谓词**（提交↔提交）；`idx verify` 的唯一依据 | ⬜ |
+| 7 | `idx status` | CLI：漂移报告 + exit code | ⬜ |
+| 8 | `idx read` | 新鲜度先于内容输出 | ⬜ |
+| 9 | `idx verify` | **门禁无死锁**：`src_commit` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | ⬜ |
 
-**切片 5 的四个场景必须有**（全部有实测对照，见 [ARCHITECTURE §3](ARCHITECTURE.md)）：
+> 切片 4 原为 `WorktreeTree`（临时 index + `write-tree`）。**已删除**：
+> 那条路产生的 tree oid 不被任何 commit 引用，克隆后消失，`idx status` 直接 `fatal: bad object`。
+> 现在只剩"读一个可达提交的 diff"，实现更短，且不再有可达性假设。
+>
+> 切片 6（`CoveredBy`）是**独立切片**，不是切片 4 的一部分：它是提交↔提交比对，
+> 与切片 4 的工作区比对是**两个谓词**。合并它们正是死锁的来源。
+
+**切片 5 的场景必须有**（前四条有实测对照，见 [ARCHITECTURE §3](ARCHITECTURE.md)）：
 
 1. 工作树干净 → CLEAN
 2. 改了一个文件 → 精确报出
-3. **改了又改回（净变化为零）→ CLEAN，不误报** ← 这条区分"树比对"与"提交列表比对"
+3. **改了又改回（净变化为零）→ CLEAN，不误报** ← 这条区分"内容比对"与"提交列表比对"
 4. 未提交的工作区改动 → 能检出
+5. **未跟踪的新文件 → 报 MISSING，不报 STALE**（见 [ARCHITECTURE §3.2](ARCHITECTURE.md)：
+   未跟踪文件不属于任何提交，sync 永远覆盖不到它，算作漂移就是永久 STALE）
+6. **`revOK=false`（浅克隆，`src_commit` 不在本地）→ UNVERIFIABLE**，不是崩溃也不是 CLEAN
+7. **覆盖集合外的文件被改动 → 仍报 CLEAN**（R10 的验收）
+8. **从子目录调用 → 结果与从仓库根调用完全一致**（`.git` 路径与 pathspec 都必须锚定仓库根）
+9. 空仓库（unborn HEAD）→ 明确报错，不 panic
+
+**切片 9 的死锁回归（必须有，这是本轮审查最重要的防线）**：
+
+```
+给定 src_commit == HEAD，改一个文件并 git add
+  切片 9 的断言：CoveredBy == true  → verify exit 0
+  反面断言（必须写成测试，否则会被人"改回去"）：
+    工作区谓词此刻非空 —— 若把它接到 verify 上，verify 就永远 exit 1
+```
+
+> 死锁的形态是"**任何序列都出不去**"，所以它不会被普通的单元测试发现——
+> 需要一条端到端断言："从干净状态出发，`改代码 → 提交` 这条最普通的路径能走通"。
+
+**切片 4 必须有的集成测试**（这些是 C1 缺陷的回归防线）：
+
+| 场景 | 断言 |
+|---|---|
+| `git clone --local` | 通过——**但这一条不能单独作为证据**，它硬链不可达对象 |
+| **`git clone file://…`** | 通过。**这是唯一能证伪"存了不可达 oid"的用例** |
+| 源仓库 `git gc --prune=now` 后 | 通过 |
+| `git clone --depth=1` | `revOK=false`，走降级路径 |
+| `git worktree add` 出来的工作树 | `status` 可用；`lock` 落在 `--git-dir` |
+| **在子目录（如 `src/`）下调用** | 与在仓库根调用结果一致（`:/` vs `.` 的回归） |
 
 **切片 6 起需要 E2E 夹具**：在临时仓库里放一个带标记的 `INDEX.md`，跑 CLI，断言 stdout 与 exit code。
 
@@ -120,11 +180,13 @@ dir, err := filepath.EvalSymlinks(t.TempDir())
 
 | 位置 | 边界 | 依据 |
 |---|---|---|
-| `ParseMarker` | 无标记 / 标记损坏 / `src_commit` 为 null / 缩进 / 行内有前缀 | 切片 1 已覆盖 |
-| `drift` | 净变化为零 / 未提交改动 / 全新克隆 / 非 ASCII 路径 / 空仓库（无 HEAD） | 实测四场景 |
-| `entry` 闸门 | 锚点不存在 / 出现 4 次 / 是文件主类型名 / 带语法后缀 / 顿号 ≥2 / `S: NONE` | 云端实测 2/16 与 9/16 |
-| `sync` 写入 | 写入前 `cur` 变化 → 必须丢弃重算（I5） | 并发保护 |
-| CLI | 非 git 目录 / 无权限 / 不存在的仓库路径 | 首次使用体验 |
+| `ParseMarker` | 无标记 / 标记损坏 / `src_commit` 缺失 / `v` 不是 2 / 缩进 / 行内有前缀 | 切片 1 已覆盖；**`src_commit` 缺失必须是 error，不能静默返回空标记**（否则下游 `git diff ""` 报 fatal） |
+| `drift` | 净变化为零 / 未提交改动 / `file://` 克隆 / `gc --prune=now` 后 / 浅克隆 / 非 ASCII 路径 / 空仓库（无 HEAD） / 未跟踪文件 / 覆盖集合外改动 | 实测四场景 + §5 的回归防线 |
+| `entry` 闸门 | 锚点不存在 / 出现 4 次 / 是文件主类型名 / 带语法后缀 / 顿号 ≥2 / **全英文（无 CJK）** / `S: NONE` | 云端实测 2/16 与 9/16 |
+| `覆盖集合` | 二进制 / 超 256KB / 非 UTF-8 / 后缀不在白名单 / `.gitignore` 命中 | R10 验收；二进制实测会让文本解码中断 |
+| `sync` 写入 | 写入前 HEAD 移动 → 必须丢弃重算（I5）；闸门丢弃单条 `S` **不得**阻止写标记 | 并发保护 + 实测丢弃率 |
+| `git-dir` 解析 | `git worktree` / submodule：`.git` 是**文件**，`mkdir -p .git/idx` 会失败 | 实测 `mkdir: .git: Not a directory` |
+| CLI | 非 git 目录 / 无权限 / 不存在的仓库路径 / unborn HEAD | PRD §8 的错误与降级语义表 |
 
 ## 7. 测不了的部分（必须承认）
 

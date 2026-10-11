@@ -1,6 +1,6 @@
 # idx
 
-> 在项目根维护一份**能自我证明新鲜度**的代码索引，让 AI coding agent 用几十毫秒确认它可信，
+> 在项目根维护一份**能自我证明新鲜度**的代码索引，让 AI coding agent 用几十毫秒（2000 文件量级）确认它可信，
 > 再用最少的 token 拿到项目全局认知。
 
 **状态：M1 实现中。** 目前只有 `internal/indexfile` 的标记解析（含测试）。
@@ -14,7 +14,8 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 往往在改坏了之后才被发现。`idx` 在仓库根放一份 `INDEX.md`：
 
 - **住在项目里**：纯文本、进 Git、跟代码一起版本化
-- **读得起**：500 个文件约 28K token，且 `idx read` 把新鲜度放在内容之前输出
+- **读得起**：500 个文件约 28K token（**推估**，只含 `F`+`S`，未计 `R`/`A`——见 [PRD R2](PRD.md)），
+  且 `idx read` 把新鲜度放在内容之前输出
 - **一个工具管所有仓库**：没有每仓库一个进程、一份配置
 - **不会悄悄腐烂**：陈旧要么在读取时看到，要么在提交时被拦住
 
@@ -39,13 +40,13 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 ## 仓库结构
 
 ```
-cmd/idx/                  CLI 入口（只做参数解析与装配）
+cmd/idx/                  CLI 入口（只做参数解析与装配）        ← 计划
 internal/
-  indexfile/              INDEX.md 的解析与序列化（纯函数）  ← M1 实现中
-  drift/                  漂移检测（纯函数）
-  entry/                  条目模型 + 三条机械闸门（纯函数）
-  gitrepo/                唯一调用 git 的地方（接口）
-  modelfile/              模型客户端（OpenAI 兼容）
+  indexfile/              INDEX.md 的解析与序列化（纯函数）      ← 实现中
+  drift/                  漂移分类（纯函数）                     ← 计划
+  entry/                  条目模型 + 三条机械闸门（纯函数）      ← 计划
+  gitrepo/                唯一调用 git 的地方（接口）            ← 计划
+  modelfile/              模型客户端（OpenAI 兼容）              ← 计划
 docs/research/            调研档案 + 一次性验证脚本
 ```
 
@@ -58,6 +59,8 @@ gofmt -l .               # 格式检查
 ```
 
 改动走 TDD：RED → FAIL → GREEN → PASS → IMPROVE → Verify。完整流程与 seam 定义见 [TESTING.md](TESTING.md)。
+
+**环境要求**：Go 1.26+，以及 **git ≥ 2.30**（漂移检测全部走 git plumbing，这是唯一的外部依赖）。
 
 ## 为什么用 Go
 
