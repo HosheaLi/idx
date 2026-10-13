@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/HosheaLi/idx/internal/localcfg"
 )
 
 // ── M2 的 E2E 夹具：一个 OpenAI 兼容的假模型服务 ──────────────────────
@@ -363,6 +365,12 @@ func TestBuild_未配置模型时写骨架条目(t *testing.T) {
 	}
 	if !strings.Contains(errs, "未配置模型") {
 		t.Errorf("降级必须可见（stderr 要有理由），实际:\n%s", errs)
+	}
+	// 理由里的路径必须是**实际读取的那个文件**：<配置目录>/idx/config.toml。
+	// 曾经用 `localcfg.Dir() + "/config.toml"` 拼，少了一层 `idx/`，
+	// 把排障的人指向一个不存在的文件（Path() 的包文档专门警告过这件事）。
+	if want := localcfg.Path(); !strings.Contains(errs, want) {
+		t.Errorf("降级理由应指出实际读取的配置文件 %s，实际:\n%s", want, errs)
 	}
 	doc := f.read(indexFileName)
 	if strings.Contains(doc, "F:") {

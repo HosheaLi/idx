@@ -73,7 +73,9 @@ func newModelState() (*modelState, error) {
 	configured := lc.Model.Present || os.Getenv(cfg.APIKeyEnv) != ""
 	if !configured {
 		ms.degraded = true
-		ms.reason = "未配置模型（" + localcfg.Dir() + "/config.toml 无 [model] 段，" +
+		// 路径必须走 Path()：布局只在 localcfg 里定义一处，自己拼会指向不存在的文件。
+		// （降级路径上 Path() 必非空——Dir() 为空时 Load 已经报错返回，走不到这里。）
+		ms.reason = "未配置模型（" + localcfg.Path() + " 无 [model] 段，" +
 			cfg.APIKeyEnv + " 也未设置）：只写骨架索引，`F`/`R`/`A`/`S` 留空"
 		ms.model, ms.prompt = "", "" // §4.1：标记里没有 model/prompt = 这份索引不是模型生成的
 		// 仍然打开缓存：`sync` 跑过一轮之后，断网时也应当能重建出同样的正文（D36）。

@@ -3,8 +3,8 @@
 > 在项目根维护一份**能自我证明新鲜度**的代码索引，让 AI coding agent 用几十毫秒（2000 文件量级）确认它可信，
 > 再用最少的 token 拿到项目全局认知。
 
-**状态：M2.5 / M3 / M4 已完成（2026-10-13）。** 命令面收口：九个命令全部可用
-`status` / `read` / `verify` / `sync` / `build` / `init` / `repos` / `cache` / `verify --deep`，
+**状态：M2.5 / M3 / M4 已完成（2026-10-13）。** 命令面收口：八个命令全部可用
+`status` / `read` / `verify`（含 `--deep`）/ `sync` / `build` / `init` / `repos` / `cache`，
 外加一个 MCP 服务端 `idx-mcp`。**三种数据源全部可用**：git、svn、dir（无版本控制）。
 生成层已落地：条目从"骨架"变成带 `F`/`R`/`A`/`S` 的**真条目**，模型层（OpenAI 兼容）
 + 内容寻址缓存 + 三条机械闸门 + 变更五分类 + 固定预算重写全部可用。
@@ -116,7 +116,7 @@ gofmt -l .               # 格式检查
 |---|---|---|
 | `git` | `git` ≥ 2.30 | ✅ 已完成（探活用 `rev-parse --verify --quiet`；`cat-file -e` 在 Apple Git 2.54 上对缺失对象返回 128，分不开"对象不在本副本"与"git 故障"） |
 | `dir`（**无版本控制**） | **零外部依赖** | ✅ 已完成（M1.5）：`build`→`status`→`read` 全链路；状态目录 `<root>/.idx/`；`cp -R` 到别处身份仍匹配（I7′） |
-| `svn` | `svn` CLI | 🔜 **M3 进行中**（契约套件同一套；性能门槛按 `svn status -q` 的实测再定） |
+| `svn` | `svn` CLI | ✅ 已完成（M3）：契约套件同一套（11 PASS + 1 SKIP——svn 无 submodule 概念）；**D6 的担心未被实测支持**：`svn status -q` 在 6,602 文件上是 **34.9ms**，比 git 的 L2（122ms 热）还快，真正的成本大头是"摘要必须读内容"。见 [M3-svn.md](docs/plan/M3-svn.md) |
 
 > **「我拿到一个项目，它没有 git 也没有 svn」** 是最高频的场景，也是 `dir` backend 存在的理由。
 > 实测无 VCS 的漂移检测：热路径 **122ms** / 冷路径 **324ms**（6,616 文件 / 69MB），可行。

@@ -342,9 +342,9 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | **D2** | **100K 是宽门槛，不是目标**。若长期停在 100K 附近而不优化，说明 D1 被忘了 | 每次发版检查 | 本条 |
 | **D3** | `R`/`A` 字段的真实字符量从未实测（+90 是从 `F`+`S` 的 511→601 反推的**加性估计**） | 与 D1 同批测量 | [07 §5.1](docs/research/07-M0基准测试结果.md) |
 | ~~D4~~ | ~~racy git：是否允许写 `.git/index`~~ | **已决策（2026-10-11）：自建 stat 缓存，不写 `.git/index`** | [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md) |
-| **D5** | VCS 无关化：`dir` backend 排 **M1.5**、`svn` 排 **M3** | 见 [ADR-0003](docs/adr/0003-VCS-无关化.md) | ADR-0003 |
-| **D6** | `svn backend` 的性能从未实测——`svn status` 要扫整个工作副本，可能比 git 慢一个量级 | 实现 svn backend 前 | ADR-0003 §6 |
-| **D7** | **10 处接口面尚未定义**（`--json` schema / lock 归属 / 待裁决队列 / `verify --deep` / `cache gc` / `sync --all` …）。~~其中 G6（`read` 的谓词与 stdout）与 G8（配置 schema）2026-10-13 已补 → ARCHITECTURE §1.1 / §2.2~~ | M1 开工前先补 G1/G7 | [ARCHITECTURE §10.5](ARCHITECTURE.md) |
+| ~~D5~~ | ~~VCS 无关化：`dir` backend 排 **M1.5**、`svn` 排 **M3**~~ | **已交付（2026-10-13）**：`dir` 随 M1.5、`svn` 随 M3，三种数据源共用同一套契约测试 | [ADR-0003](docs/adr/0003-VCS-无关化.md) |
+| ~~D6~~ | ~~`svn backend` 的性能从未实测——`svn status` 要扫整个工作副本，可能比 git 慢一个量级~~ | **已实测（M3），原假设被推翻**：6,602 文件上 `svn status -q` 是 **34.9ms**，比 git 的 L2（122ms 热）还快；成本大头是"摘要必须读内容"（`Files` 200.8ms / `Changed` 241.7ms），与 `dir` 的成本结构同源 | [M3-svn.md](docs/plan/M3-svn.md) |
+| **D7** | 接口面缺口 **G1–G12：11 处已补**（G6/G8 于 2026-10-13 → §1.1 / §2.2；G2/G9/G12 随 M2；G1/G3/G4/G5/G10 随 M2.5；G11 的口径随 M2 落地）。~~原描述：「10 处接口面尚未定义」（`--json` schema / lock 归属 / 待裁决队列 / `verify --deep` / `cache gc` / `sync --all` …）~~ | **只剩 G7（`lock` 归属）未定义**：写路径已是 tmp+fsync+rename 的原子替换，只读命令不该拿锁，**当前命令面上没有消费者** | [ARCHITECTURE §10.5](ARCHITECTURE.md) |
 | **D8** | `dir` 的冷路径实测 274–324ms，门槛定 500ms 是**单机余量估计**；跨机器未验证 | 有其他机器时复测 | PRD R4 |
 
 > **D1/D2 的存在本身就是防遗忘机制**：把"为什么现在不优化"和"什么时候必须回头优化"
