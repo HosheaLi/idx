@@ -14,6 +14,132 @@ import (
 	"time"
 )
 
+// TestDirStatusPerformance 是 M1.5 判据 ④：**无 VCS 目录**上
+// `status` 热 ≤300ms / 冷 ≤500ms（PRD R4 的 dir 行）。
+//
+// dir 没有 git，所以它的 L1 就是"遍历工作区 + 摘要全量比对"（§9.1.3.1），
+// 而自建 stat 缓存是唯一能把它做成"热路径"的东西（§3.2）。
+// 默认跳过；跑法：IDX_PERF=1 go test ./internal/cmd/ -run TestDirStatus -v
+func TestDirStatusPerformance(t *testing.T) {
+	if os.Getenv("IDX_PERF") == "" {
+		t.Skip("设 IDX_PERF=1 才跑（生成约 6.8k 文件的无 VCS 目录）")
+	}
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := writePerfTree(t, root)
+	t.Logf("夹具：%d 个文件（真实形态，**无版本控制**）+ png/min.js/300KB 各 1", n)
+
+	// 用 CLI 自己建索引：这同时是"无 VCS 目录上 build 可用"的一次实战。
+	var o, e bytes.Buffer
+	if code := Main([]string{"build", "--repo", root}, &o, &e); code != exitOK {
+		t.Fatalf("build exit = %d\nstdout:%s\nstderr:%s", code, o.String(), e.String())
+	}
+	t.Logf("build：%s", strings.TrimSpace(o.String()))
+
+	run := func() time.Duration {
+		var so, se bytes.Buffer
+		start := time.Now()
+		code := Main([]string{"status", "--repo", root}, &so, &se)
+		d := time.Since(start)
+		if code != exitOK {
+			t.Fatalf("status exit = %d\nstdout:%s\nstderr:%s", code, so.String(), se.String())
+		}
+		if !strings.Contains(so.String(), "STALE        漂移 0 个") {
+			t.Fatalf("刚 build 完应无漂移:\n%s", so.String())
+		}
+		return d
+	}
+
+	// 预热 OS 页缓存（首次运行受页缓存影响，PRD 提到可到 ~725ms）——
+	// 预热跑完之后**删掉 stat 缓存**，这样"冷"量的是"没有 idx 缓存"，
+	// 而不是"文件还没进页缓存"。两件事混在一起就说不清 500ms 花在哪。
+	run()
+	if err := os.RemoveAll(filepath.Join(root, ".idx")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".idx")); err == nil {
+		t.Fatal("预热的缓存应已被删掉，否则测不出冷路径")
+	}
+
+	cold := run()
+	samples := make([]time.Duration, 0, 5)
+	for i := 0; i < 5; i++ {
+		samples = append(samples, run())
+	}
+	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+	hot := samples[len(samples)/2]
+
+	t.Logf("dir 的 status：冷路径 %v（无 stat 缓存，全量 sha256）；热路径中位数 %v（缓存命中跳过哈希）", cold, hot)
+	t.Logf("样本：%v", samples)
+	t.Logf("门槛（PRD R4）：冷 ≤500ms / 热 ≤300ms")
+
+	if cold > 500*time.Millisecond {
+		t.Errorf("dir 冷路径 %v 超过 500ms", cold)
+	}
+	if hot > 300*time.Millisecond {
+		t.Errorf("dir 热路径 %v 超过 300ms", hot)
+	}
+}
+
+// writePerfTree 造一棵真实形态的目录树：5 层深、3 叉（3^5 = 243 个叶目录）、
+// 每叶 7×4=28 个文件 ≈ 6.8k，外加三个"应当被排除"的文件
+// （后缀非白名单 / 压缩产物 / 超体积）。git 与 dir 两个夹具共用它，
+// 这样两种 backend 的量级可比。
+func writePerfTree(t *testing.T, root string) int {
+	t.Helper()
+	const (
+		depth  = 5
+		fanout = 3
+		perDir = 7
+	)
+	exts := []string{"go", "md", "json", "ts"}
+	dirs := []string{"."}
+	for d := 0; d < depth; d++ {
+		var next []string
+		for _, base := range dirs {
+			for i := 0; i < fanout; i++ {
+				next = append(next, filepath.Join(base, fmt.Sprintf("pkg%02d", i)))
+			}
+		}
+		dirs = next
+	}
+
+	n := 0
+	for _, dir := range dirs {
+		abs := filepath.Join(root, dir)
+		if err := os.MkdirAll(abs, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < perDir; i++ {
+			for _, ext := range exts {
+				name := fmt.Sprintf("file%03d_%d.%s", i, len(exts)*len(dir), ext)
+				body := fmt.Sprintf("// %s\npackage pkg\n\nvar V%d = %d\n", filepath.Join(dir, name), i, i)
+				if err := os.WriteFile(filepath.Join(abs, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				n++
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "logo.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "static.min.js"), []byte("var a=1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	big := make([]byte, 300*1024)
+	for i := range big {
+		big[i] = 'x'
+	}
+	if err := os.WriteFile(filepath.Join(root, "big.go"), big, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // TestStatusPerformanceOnClonedRepo 是 PRD R4 / TESTING §5.1 的性能验收：
 // 真实形态目录树上，**file:// clone 出来的**仓库里完整 `status` ≤150ms。
 //
@@ -129,60 +255,14 @@ func perfSourceRepo(t *testing.T) string {
 
 	// 真实形态：5 层深、每层 3 个子目录（3^5 = 243 个叶目录）、每叶 7×4=28 个文件
 	// → 约 6.8k 文件，与 §3.7 的 6,616 文件基准同量级。
-	// 平面仓库会低估 ls-tree 的成本，所以形态本身就是夹具的一部分。
-	const (
-		depth  = 5
-		fanout = 3
-		perDir = 7
-	)
-	exts := []string{"go", "md", "json", "ts"}
-	dirs := []string{"."}
-	for d := 0; d < depth; d++ {
-		var next []string
-		for _, base := range dirs {
-			for i := 0; i < fanout; i++ {
-				next = append(next, filepath.Join(base, fmt.Sprintf("pkg%02d", i)))
-			}
-		}
-		dirs = next
-	}
-
-	n := 0
-	for _, dir := range dirs {
-		abs := filepath.Join(root, dir)
-		if err := os.MkdirAll(abs, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for i := 0; i < perDir; i++ {
-			for _, ext := range exts {
-				name := fmt.Sprintf("file%03d_%d.%s", i, len(exts)*len(dir), ext)
-				body := fmt.Sprintf("// %s\npackage pkg\n\nvar V%d = %d\n", filepath.Join(dir, name), i, i)
-				if err := os.WriteFile(filepath.Join(abs, name), []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				n++
-			}
-		}
-	}
-	// 被排除的文件也要有：后缀非白名单、压缩产物、超体积。
-	if err := os.WriteFile(filepath.Join(root, "logo.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "static.min.js"), []byte("var a=1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	big := make([]byte, 300*1024)
-	for i := range big {
-		big[i] = 'x'
-	}
-	if err := os.WriteFile(filepath.Join(root, "big.go"), big, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// 平面仓库会低估遍历成本，所以形态本身就是夹具的一部分。
+	n := writePerfTree(t, root)
+	t.Logf("夹具：%d 个文件（真实形态）+ png/min.js/300KB 各 1", n)
 
 	git("add", "-A")
 	git("commit", "--quiet", "-m", "perf fixture")
 	c1 := git("rev-parse", "HEAD")
-	t.Logf("夹具：%d 个文件 + png/min.js/300KB 各 1，首个提交 %s", n, c1)
+	t.Logf("首个提交 %s", c1)
 
 	// 用 git 自己的权威输出造基线（ls-tree -l 给出体积与 blob sha1），
 	// 不经过被测实现。
