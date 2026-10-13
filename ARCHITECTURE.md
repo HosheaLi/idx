@@ -281,9 +281,17 @@ preset = "vendor-libs"
 
 | 形态 | 判据 | 语义 | 例 |
 |---|---|---|---|
-| **目录** | 以 `/` 结尾 | **目录前缀**：路径的目录段序列以它开头 → 整棵子树排除 | `node_modules/`、`WEB-INF/static/`、`gen/` |
+| **目录** | 以 `/` 结尾 | **目录段序列在路径中任意位置连续出现**即命中（大小写不敏感）→ 整棵子树排除。<br>⚠️ **不是"从根开始的前缀"**：那样 `WEB-INF/static/`（真实路径在 `src/main/webapp/` 之下）与 `echarts/`（在 `com/example/app/` 之下）都会命中 0，与 §9.1.1 实测的 877 / 662 直接矛盾，monorepo 的 `packages/a/node_modules/` 也排不掉 | `node_modules/`、`WEB-INF/static/`、`gen/` |
 | **基名 glob** | 不含 `/` | 匹配**任意深度**的文件基名，`path.Match` 语义（`*` 不跨 `/`），**大小写不敏感** | `*.min.js`、`*.pb.go` |
 | 其他 | 含 `/` 但不以 `/` 结尾 | **配置错误**：exit 2，并指出上面两种合法形态 | `src/*.go` ✗ |
+
+> ⚠️ **2026-10-13 修正**：本表原写"目录前缀：路径的目录段序列以它开头"，与 §9.1.1
+> 的实测（877 / 662 都命中在深层路径）以及内置排除表要解决的问题（monorepo 的
+> 嵌套 `node_modules/`、Maven 的 `WEB-INF/static/`）自相矛盾——按"从根前缀"实现，
+> 那些规则在真实工程上命中 **0**，且会**静默**放行整棵巨大目录。
+> 现改为**任意位置连续目录段**匹配，段边界必须对齐（`mygen/` 不命中 `gen/`）。
+> 代价是深层的同名目录会被一起排除——但内置表只放 L0 零争议规则（§9.1.1），
+> 且每条规则都能列出自己的命中清单，误杀是**可见**的。
 
 > **为什么不支持正则**：§9.1.1 的实测结论是「按名字判定的规则都会误杀代码」，
 > 而误杀是**永久失明**（agent 不知道自己没有）。正则只会让误杀更难被发现。
@@ -321,7 +329,7 @@ cov = sha256(所有规范化规则行，按字典序排序并去重，每行以 
 **内置默认集必须逐行列全**，否则两个实现者会算出不同的指纹——那就等于让实现定义规格：
 
 ```
-ext:c  ext:cpp  ext:css  ext:ftl  ext:h  ext:html  ext:java  ext:js  ext:json
+ext:c  ext:cpp  ext:css  ext:ftl  ext:go  ext:h  ext:html  ext:java  ext:js  ext:json
 ext:jsp  ext:jsx  ext:kt  ext:md  ext:properties  ext:py  ext:rb  ext:rs
 ext:scss  ext:sql  ext:swift  ext:toml  ext:ts  ext:tsx  ext:xml  ext:yaml  ext:yml
 max:262144
@@ -332,6 +340,13 @@ rule:DerivedData/  rule:INDEX.md
 rule:bower_components/  rule:build/  rule:dist/  rule:node_modules/
 rule:target/  rule:third_party/  rule:vendor/
 ```
+
+> ⚠️ **2026-10-13 修正**：本块原漏列 `ext:go`（只有 26 项），与 §9.1 的后缀白名单（27 项）
+> 及上面的 `.idx.toml` 示例自相矛盾——按原块实现会把 `.go` 判为「后缀非白名单」排除，
+> 整个 Go 项目不会被索引。已补回 `ext:go`（字典序，插在 `ext:ftl` 之后）。
+> **`cov` 指纹随之变化**；M1 尚未发布过任何标记，无需兼容处理。
+> 实现以本块为唯一权威，并有一条测试把内置默认集展开成规范化行与本块**逐行比对**——
+> 这样下一次漏列会在测试里现形，而不是变成一个静默的永久盲区。
 
 > ⚠️ **状态目录那条用逻辑名 `rule:<state-dir>/`，不写物理路径。**
 > git 下它是 `<git-dir>/idx/`，worktree 里还带 worktree 名——那个路径
@@ -720,8 +735,13 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
   实测它挡不住引号与反斜杠，而 `-z` 模式下**一切都不转义**。拿到假路径的后果是
   `Read` 必定失败、覆盖集合里多个永远 `MISSING` 的幽灵（完整实测见 §9.1.0）
 - **标识可能不在本地**（`git clone --depth=1`，或 **`git commit --amend` 后 gc**）。
-  先用 `git cat-file -e <sha>^{commit}` 探活，缺失时输出 `UNVERIFIABLE`
+  先用一次探活确认 `src_id` 能在本副本上重算，缺失时输出 `UNVERIFIABLE`
   并提示 `请运行 idx build 重建索引`——`src_id` 没了就无从 diff，只能全量重建。
+  实现用 `git rev-parse --verify --quiet <sha>^{commit}`：**§3.7 早先点名的
+  `cat-file -e` 在 Apple Git 2.54 上对缺失对象返回的是 exit 128 而不是 1**（实测），
+  按退出码无法把「对象不在本副本 → 应报 UNVERIFIABLE」与「git 故障 → 应上抛」
+  分开，只能去解析本地化文案——那条路不可靠。`rev-parse` 版 0 = 有、1 = 缺失/非提交、
+  其余 = 真故障，且不解析任何文案。
 
   > ⚠️ **主因不是浅克隆，是 amend / rebase。** 实测：一次普通的
   > `git commit --amend -m "改个提交信息"` 就让基线提交不被任何 ref 引用，
