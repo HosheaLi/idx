@@ -105,16 +105,16 @@ func runRead(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case rep.Drifted():
 		fmt.Fprintf(stdout,
-			"STALE 未覆盖 HEAD（%s → %s） | 覆盖集合内 %d 个文件已变 | 请求 %d 个，已变 %d 个\n",
-			p.marker.SrcID, s.head, len(rep.Stale), len(paths), changed)
+			"STALE 未覆盖 %s（%s → %s） | 覆盖集合内 %d 个文件已变 | 请求 %d 个，已变 %d 个\n",
+			p.stateWord(), p.marker.SrcID, s.head, len(rep.Stale), len(paths), changed)
 	case changed == 0:
 		fmt.Fprintf(stdout,
-			"CLEAN 覆盖 HEAD（%s） | 覆盖集合 %d 个文件 | 请求 %d 个，已变 0 个\n",
-			p.marker.SrcID, len(s.covered), len(paths))
+			"CLEAN 覆盖 %s（%s） | 覆盖集合 %d 个文件 | 请求 %d 个，已变 0 个\n",
+			p.stateWord(), p.marker.SrcID, len(s.covered), len(paths))
 	default:
 		fmt.Fprintf(stdout,
-			"STALE 覆盖 HEAD（%s） | 覆盖集合 %d 个文件 | 请求 %d 个，已变 %d 个（未提交）\n",
-			p.marker.SrcID, len(s.covered), len(paths), changed)
+			"STALE 覆盖 %s（%s） | 覆盖集合 %d 个文件 | 请求 %d 个，已变 %d 个（未提交）\n",
+			p.stateWord(), p.marker.SrcID, len(s.covered), len(paths), changed)
 	}
 
 	// ── ② 逐路径明细（仅当存在非 CLEAN 的路径）─────────────────────

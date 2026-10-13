@@ -11,6 +11,7 @@ import (
 	"github.com/HosheaLi/idx/internal/drift"
 	"github.com/HosheaLi/idx/internal/indexfile"
 	"github.com/HosheaLi/idx/internal/source"
+	"github.com/HosheaLi/idx/internal/source/dirsrc"
 	"github.com/HosheaLi/idx/internal/source/gitrepo"
 )
 
@@ -20,9 +21,9 @@ import (
 // 凑齐，判断全部委托给 drift 与 coverage（TESTING §2 的分层）。
 type project struct {
 	root  string         // 项目根（git 下是 --show-toplevel 的物理路径）
-	kind  indexfile.Kind // 现场探测到的 backend
+	kind  indexfile.Kind // 生效的 backend（--backend > .idx.toml > 现场探测，§3.0.1）
 	src   source.Source  // 只读命令只认这个接口
-	git   *gitrepo.Repo  // 非 nil：M1 只实现 git
+	git   *gitrepo.Repo  // 非 nil 当 backend 是 git（只有 git 有提交级比对）
 	rules coverage.Rules // 生效的覆盖规则（含 cov 指纹）
 
 	hasMarker bool // INDEX.md 存在且解析出标记
@@ -46,22 +47,23 @@ func openProject(ctx context.Context, repoFlag string) (*project, error) {
 	}
 
 	p := &project{}
+	// ① 现场探测：`.git` → git（root 取 toplevel，从子目录调用也锚定仓库根）。
+	//    `dir` 的 root 就是传进来的那个目录本身。
 	repo, gitErr := gitrepo.Open(ctx, dir)
 	if gitErr == nil {
-		p.kind = source.KindGit
-		p.git = repo
-		p.src = repo
-		p.root = repo.Root()
+		p.kind, p.git, p.root = source.KindGit, repo, repo.Root()
 	} else {
-		// 现场探测决定错误语义（§3.0.1）：是"git 仓库但打不开"，
-		// 还是"这个目录本来就不是 git"（dir backend，排 M1.5）。
-		// 两者对用户的下一步完全不同，不能合并成一句"失败了"。
 		switch k := detectKind(dir); k {
 		case indexfile.KindGit:
+			// "是 git 仓库但打不开"与"这个目录不是 git"对用户的下一步完全不同，
+			// 不能合并成一句"失败了"（§3.0.1）。
 			return nil, fmt.Errorf("打开 git 仓库 %s 失败: %w", dir, gitErr)
 		default:
-			return nil, fmt.Errorf(
-				"backend 为 %s，M1 尚未实现（当前只支持 git；无版本控制的目录排 M1.5，见 TESTING §5.1）", k)
+			root, rerr := filepath.EvalSymlinks(dir)
+			if rerr != nil {
+				return nil, fmt.Errorf("解析目录 %s 失败: %w", dir, rerr)
+			}
+			p.kind, p.root = k, root
 		}
 	}
 
@@ -71,16 +73,53 @@ func openProject(ctx context.Context, repoFlag string) (*project, error) {
 	}
 	p.rules = rules
 
+	// ② `.idx.toml` 的 backend 优先于现场探测（§3.0.1）。M1.5 只认 git / dir：
+	//    它决定"从哪里枚举"，不改变覆盖集合的语义（所以 backend 不进 cov 指纹）。
+	if decl := rules.Backend; decl != "" && decl != p.kind {
+		switch decl {
+		case indexfile.KindDir:
+			p.kind, p.git = indexfile.KindDir, nil
+		case indexfile.KindGit:
+			return nil, fmt.Errorf("配置声明 backend = git，但现场探测为 %s：不静默按现场 backend 重读（§3.0.1）", p.kind)
+		default:
+			return nil, fmt.Errorf("backend %s 尚未实现（当前支持 git 与 dir；svn 排 M3）", decl)
+		}
+	}
+
+	switch p.kind {
+	case indexfile.KindGit:
+		p.src = p.git
+	case indexfile.KindDir:
+		// 覆盖规则以判定函数注入：dirsrc 不能 import coverage（coverage 已 import
+		// source，反向依赖就是循环），而规则只能有一份（决策 D12）。
+		// 判定函数与 cachedWalk 的剪枝必须完全一致——两处不一致，清单与条目
+		// 描述的就不是同一批文件。
+		dr, derr := dirsrc.Open(p.root, p.dirFilter())
+		if derr != nil {
+			return nil, derr
+		}
+		p.src = dr
+	default:
+		return nil, fmt.Errorf("backend %s 尚未实现（当前支持 git 与 dir；svn 排 M3，见 TESTING §5.1）", p.kind)
+	}
+
 	if err := p.loadIndex(); err != nil {
 		return nil, err
 	}
 
 	if p.hasMarker {
-		ok, err := p.git.HasCommit(ctx, p.marker.SrcID)
-		if err != nil {
-			return nil, err
+		// 身份能不能在本副本上重算（§3.7）：git 要探活那个对象；dir 的清单
+		// 永远可重算（它只依赖内容与随项目走的规则），所以恒为 true。
+		switch p.kind {
+		case indexfile.KindGit:
+			ok, err := p.git.HasCommit(ctx, p.marker.SrcID)
+			if err != nil {
+				return nil, err
+			}
+			p.verifiable = ok
+		default:
+			p.verifiable = true
 		}
-		p.verifiable = ok
 	}
 
 	p.verdict = drift.Precheck(drift.PrecheckInput{
@@ -139,47 +178,71 @@ func detectKind(dir string) indexfile.Kind {
 	return indexfile.KindDir
 }
 
-// snapshot 是「当前状态」的一次求值结果（L1：提交↔提交，**不碰工作区**）。
+// snapshot 是「当前状态」的一次求值结果。
+//
+// 两个 backend 的**求值路径不同**，这是 §9.1.3.1 明确定下的：
+//
+//	git：L1 = 覆盖谓词（提交↔提交，9.4ms 不随规模变）；digests 免费来自 ls-tree
+//	dir：L1 = 摘要全量比对（热 122ms / 冷 324ms）；没有提交可 diff
 type snapshot struct {
-	head     string            // 当前状态标识（git: HEAD）
+	head     string            // 当前状态标识（git: HEAD sha；dir: 当前清单 sha256）
 	covered  []string          // 覆盖集合（结构层求值后，已排序）
 	excluded coverage.Excluded // 被排除者，按原因分桶（§9.1.2）
 	digests  map[string]string // 路径 → 当前内容摘要前 12 位
-	changed  []string          // src_id → head 的提交级变化路径
+	changed  []string          // src_id → head 的提交级变化路径（仅 git）
+	files    []source.FileMeta // 本次求值用到的候选集（dir 用它算清单，D13）
 }
 
-// snapshot 求值 L1。它是 status / verify / read 的公共前置。
-//
-// ⚠️ **Files 的 rev 必须是当前状态（HEAD）**，不是 src_id：否则「本次提交新增、
-// 索引里还没有」的文件根本不在集合里，MISSING 恒为空（§9.1）。
+// snapshot 求值当前状态。它是 status / verify / read 的公共前置。
 func (p *project) snapshot(ctx context.Context) (*snapshot, error) {
 	s, err := p.snapshotCoverage(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	head, err := p.src.Identify(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s.head = head
+	switch p.kind {
+	case indexfile.KindGit:
+		// ⚠️ **Files 的 rev 必须是当前状态（HEAD）**，不是 src_id：否则「本次提交新增、
+		// 索引里还没有」的文件根本不在集合里，MISSING 恒为空（§9.1）。
+		head, err := p.src.Identify(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.head = head
 
-	// 覆盖谓词的变化清单：提交↔提交。用内容比对（diff）而不是提交列表比对——
-	// 后者在「改了又改回」时会误报（§3.7）。
-	changed, err := p.git.ChangedBetween(ctx, p.marker.SrcID, head)
-	if err != nil {
-		return nil, err
+		// 覆盖谓词的变化清单：提交↔提交。用内容比对（diff）而不是提交列表比对——
+		// 后者在「改了又改回」时会误报（§3.7）。
+		changed, err := p.git.ChangedBetween(ctx, p.marker.SrcID, head)
+		if err != nil {
+			return nil, err
+		}
+		s.changed = changed
+	default:
+		// dir：当前状态 = 覆盖集合的清单哈希，**从这一次已经枚举过的结果算**
+		// （决策 D13：再走一遍工作区会让热路径翻倍，300ms 门槛当场不可达）。
+		s.head = dirsrc.Manifest(coveredFiles(s))
 	}
-	s.changed = changed
 	return s, nil
 }
 
-// snapshotCoverage 只求覆盖集合与排除分类，**不查 HEAD、不比 diff**。
+// snapshotCoverage 只求覆盖集合、排除分类与当前摘要，**不查状态标识、不比提交**。
 //
 // `status --worktree` 用它：L2 的结论全部来自工作区遍历，提交级的
 // `rev-parse` + `diff --name-only` 是白花的钱——实测这两条占 L1 成本的三分之一，
 // 而 PRD R4 给 L2 热路径的门槛正是 150ms。
+//
+// **dir 也走它**（决策 D14）：dir 的 L1 本身就是"摘要全量比对"，而 `src.Files`
+// 每次都要重算 sha256（没有缓存）→ 冷路径永远跑，热路径门槛不可达。
+// 这里走的是自建 stat 缓存的那条遍历（§3.2）。
 func (p *project) snapshotCoverage(ctx context.Context) (*snapshot, error) {
+	if p.kind == indexfile.KindDir {
+		w, err := p.cachedWalk()
+		if err != nil {
+			return nil, err
+		}
+		return w.snapshot(), nil
+	}
+
 	files, err := p.src.Files(ctx, source.Current)
 	if err != nil {
 		return nil, err
@@ -190,6 +253,7 @@ func (p *project) snapshotCoverage(ctx context.Context) (*snapshot, error) {
 		covered:  covered,
 		excluded: excluded,
 		digests:  make(map[string]string, len(files)),
+		files:    files,
 	}
 	for _, f := range files {
 		if d := shortDigest(f.Digest); d != "" {
@@ -197,6 +261,35 @@ func (p *project) snapshotCoverage(ctx context.Context) (*snapshot, error) {
 		}
 	}
 	return s, nil
+}
+
+// stateWord 是头行里"当前状态"那个词（决策 D16）：
+// git 是 `HEAD`，dir 没有提交可言 → `当前清单`。
+//
+// §1.1 的头行模板是在只有 git 时写的；在无版本控制的目录里打 `未覆盖 HEAD`
+// 是个**错的标签**——读者会去找一个不存在的 HEAD。模板结构不变，只换这个词。
+func (p *project) stateWord() string {
+	if p.kind == indexfile.KindDir {
+		return "当前清单"
+	}
+	return "HEAD"
+}
+
+// coveredFiles 从一次求值结果里取出覆盖集合内、且摘要完整的候选，
+// 顺序与覆盖集合一致（已排序）。dir 的清单必须建立在**同一个**求值结果上，
+// 否则清单与覆盖集合可能来自两次不同的遍历（D13）。
+func coveredFiles(s *snapshot) []source.FileMeta {
+	byPath := make(map[string]source.FileMeta, len(s.files))
+	for _, f := range s.files {
+		byPath[f.Path] = f
+	}
+	out := make([]source.FileMeta, 0, len(s.covered))
+	for _, c := range s.covered {
+		if f, ok := byPath[c]; ok {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // baseInput 组装 L1 的分类输入。digest 用的是 HEAD 的内容摘要，

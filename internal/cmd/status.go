@@ -11,6 +11,7 @@ import (
 
 	"github.com/HosheaLi/idx/internal/coverage"
 	"github.com/HosheaLi/idx/internal/drift"
+	"github.com/HosheaLi/idx/internal/indexfile"
 )
 
 // runStatus 实现 `idx status`（ARCHITECTURE §9.2）。
@@ -62,10 +63,14 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		return exitUnknown
 	}
 
+	// L2（--worktree）只对 git 有意义：dir 没有"提交"概念，它的 L1 本来就是
+	// 摘要全量比对（PRD R4 的表格：dir 的 L2 与 L1 等价，决策 D15）。
+	l2 := *worktree && p.kind != indexfile.KindDir
+
 	// --worktree（L2）只求覆盖集合，**不做**提交级的 Identify/diff：
 	// L2 的结论全部来自工作区遍历，而那两条子进程是白花的钱（PRD R4 的 L2 门槛是 150ms）。
 	var s *snapshot
-	if *worktree {
+	if l2 {
 		s, err = p.snapshotCoverage(ctx)
 	} else {
 		s, err = p.snapshot(ctx)
@@ -81,7 +86,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var rep drift.Report
-	if *worktree {
+	if l2 {
 		// L2：走自建 stat 缓存比对工作区，**不调 git diff**（§3.2：clone 后 git 的
 		// racy 路径 447ms，自建缓存冷路径 324ms）。覆盖集合与排除口径仍用 L1 的。
 		win, err := p.worktreeInput()
@@ -169,7 +174,7 @@ func excludedSummary(e coverage.Excluded) string {
 // gateRejected 数 rejected.tsv 的行数。M1 没有闸门，所以它恒为 0 或不存在；
 // 保留读取是为了让 M2 的写入立刻可见，而不是等到那时才发现"没人读它"。
 func (p *project) gateRejected() int {
-	f, err := os.Open(filepath.Join(p.git.StateDir(), "rejected.tsv"))
+	f, err := os.Open(filepath.Join(p.stateDir(), "rejected.tsv"))
 	if err != nil {
 		return 0
 	}

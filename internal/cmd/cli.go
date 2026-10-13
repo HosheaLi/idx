@@ -19,12 +19,15 @@ import (
 //	0  正常
 //	1  有漂移或校验失败 —— **只有它会阻断 pre-commit**（R8）
 //	2  无法判定（环境问题）—— 钩子只警告不阻断
-//	3  未建立索引 / 生成失败
+//	3  未建立索引 / 生成失败（可重试）
 const (
 	exitOK      = 0
 	exitDrift   = 1
 	exitUnknown = 2
 	exitNoIndex = 3
+	// exitGenFail 与 exitNoIndex 同值不是巧合：PRD §8 把 3 定义为"生成失败"，
+	// 而 `status` 在未建立索引时也用它——两者都是"这次没结果，去跑 idx build"。
+	exitGenFail = 3
 )
 
 // indexFileName 是索引本体在项目根的文件名（ARCHITECTURE §2）。
@@ -46,6 +49,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return runRead(args[1:], stdout, stderr)
 	case "verify":
 		return runVerify(args[1:], stdout, stderr)
+	case "build":
+		return runBuild(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -71,8 +76,10 @@ func usage(w io.Writer) {
   idx status  [--repo P] [--why] [--excluded] [--worktree]   漂移报告（零模型、零网络）
   idx read    [--repo P] <path>...                           读条目：新鲜度先于内容
   idx verify  [--repo P] [--quiet]                           门禁语义：有漂移 exit 1
+  idx build   [--repo P]                                     全量重建（写骨架条目，不调模型）
 
-exit code：0 正常 / 1 有漂移或校验失败 / 2 无法判定 / 3 未建立索引
+exit code：0 正常 / 1 有漂移或校验失败 / 2 无法判定 / 3 未建立索引或生成失败
 
-M1 只实现确定性层的这三个只读命令；sync / build / init 属 M1.5–M2。`)
+数据源：git（需要 git ≥ 2.30）与 dir（无版本控制，零外部依赖）。
+生成层（sync / 模型）属 M2；钩子与 idx init 在此之后。`)
 }

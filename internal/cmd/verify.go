@@ -58,24 +58,26 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		return exitUnknown
 	}
 
-	// covered 是覆盖集合**在当前状态（HEAD）**上的求值结果，它是谓词本身的一部分：
+	// covered 是覆盖集合**在当前状态**上的求值结果，它是谓词本身的一部分：
 	// 缺了它就变成"提交里任何一个字节变了都算陈旧"，改一个 PNG 也会阻断提交（R10）。
-	files, err := p.src.Files(ctx, source.Current)
+	//
+	// 用 snapshotCoverage 而不是 snapshot：门禁只要覆盖集合，提交级的 Identify/diff
+	// 是白花钱——verify 的单项成本（9.4ms）是它能进 pre-commit 的全部理由。
+	s, err := p.snapshotCoverage(ctx)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUnknown
 	}
-	covered, _ := p.rules.Evaluate(files)
-	if len(covered) == 0 {
+	if len(s.covered) == 0 {
 		fmt.Fprintln(stderr, "覆盖集合为空，无法判定")
 		return exitUnknown
 	}
 
 	// Baselines 对 git 的 CoveredBy 用不上（它是提交↔提交比对），但传进去是免费的，
-	// 且对 dir/svn 是必需的——那里没有 diff，谓词退化为"集合内摘要是否都没变"。
-	_, baselines := p.resolveEntries(covered)
+	// 且对 dir 是必需的——那里没有提交，谓词退化为"集合内摘要是否都没变"。
+	_, baselines := p.resolveEntries(s.covered)
 	idx := source.Indexed{Kind: p.kind, ID: p.marker.SrcID, Baselines: baselines}
-	ok, err := p.git.CoveredBy(ctx, idx, covered)
+	ok, err := p.src.CoveredBy(ctx, idx, s.covered)
 	if err != nil {
 		// 环境问题（src_id 缺失、git 挂了）→ exit 2，放行。
 		fmt.Fprintln(stderr, err)
@@ -90,7 +92,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitUnknown
 	}
-	say("索引未覆盖到 HEAD（%s → %s）\n", p.marker.SrcID, head)
+	say("索引未覆盖到 %s（%s → %s）\n", p.stateWord(), p.marker.SrcID, head)
 	fmt.Fprintln(stderr, "运行 idx sync 更新索引，或 idx build 全量重建")
 	return exitDrift
 }
