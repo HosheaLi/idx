@@ -63,7 +63,8 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 索引不要求整份加载；读取时携带新鲜度。
 
 **验收**：
-- `idx read <path>` 输出的**第一行**是新鲜度断言（一致 / 陈旧 + 陈旧度量化）
+- `idx read <path>` 输出的**第一行**是新鲜度断言（一致 / 陈旧 + 陈旧度量化）。
+  谓词选择、逐字节格式与 exit code 见 [ARCHITECTURE §1.1](ARCHITECTURE.md)
 - 500 个 300 行文件的索引 ≤ **100K token**
 
   **2026-10-11 决策：直接放宽到 100K，先跑起来再压缩。**
@@ -172,6 +173,10 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - 钩子只读、不写、不调模型，**索引不覆盖到 `HEAD` 则阻断提交**并打印修复命令
 - **门禁用"覆盖谓词"（提交↔提交），不得用"工作区谓词"**：
   `git diff --quiet <src_id> HEAD -- <覆盖集合> ':(exclude)INDEX.md'`。
+  ⚠️ 这是**语义**公式，不是可照抄的命令行：`git diff` 不支持 `--pathspec-from-file`
+  （实测 exit 129，Apple Git 2.54），而 6,616 个 pathspec 又会逼近 ARG_MAX。
+  实现是两段式——`--quiet` 快路径，有差异才 `--name-only` + 客户端与覆盖集合求交
+  （见 [ARCHITECTURE §3.0](ARCHITECTURE.md)）。**语义不变：谓词只在覆盖集合内求值。**
   用工作区谓词会**死锁**：pre-commit 触发时工作区必然领先 `src_id`，而 `idx sync`
   只能索引已存在的提交、产不出描述"尚未产生的那个提交"的标记，于是谓词永远非空，
   **用户唯一出路是 `--no-verify`**。完整推导与实测见 [ARCHITECTURE §3.4](ARCHITECTURE.md)
@@ -222,7 +227,8 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
   因此本条验收改成**可机械执行**的两件事（原写作"误收率/误杀率必须可测"，
   但**没有 oracle 就没法测**，见 [08 §2.1](docs/research/08-真实工程实测.md)）：
   - **分母固定**：`real_scan.py vendor` 输出的候选集是固定口径，改白名单必须重跑并 diff
-  - **规则可枚举**：默认规则集是一张写在 `config.toml` 里的表，每条规则**报出自己排除了哪些文件**；
+  - **规则可枚举**：默认规则集是一张表（每条规则**报出自己排除了哪些文件**），
+    用户可增补的规则写在项目根的 `.idx.toml`（[ARCHITECTURE §2.2](ARCHITECTURE.md)）；
     验收 = "每条规则都能列出自己的命中清单"，而不是"排得准"
   - **误杀回归夹具**：把本工程那 197 个 `com.example.app.echarts` 下的 `.java` 与
     877 个自有前端文件路径固化成 `testdata/`，断言**默认规则不排除其中任何一个**
@@ -231,7 +237,10 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - **排除必须可见**：`idx status` 输出 `EXCLUDED N 个`，且**单列"后缀在白名单里、只因体积/二进制被挡掉"的那一类**
   （被静默排除的**代码文件**最危险：agent 对它完全没有认知，而且不知道自己没有。
   实测案例：某真实工程有 2 个 `.java` 因超 256 KB 被静默排除）
-- 白名单与排除表可在 `config.toml` 覆盖；改动后 `idx status` 显示"本次规则变更将影响 N 个文件"
+- 白名单与排除表可在 `<root>/.idx.toml` 覆盖（白名单整体替换、排除表只能追加）；
+  改动后 `idx status` 显示"本次规则变更将影响 N 个文件"。
+  **规则必须随项目走**——它决定覆盖集合，而 `dir` 的 `src_id` 就是覆盖集合的清单哈希：
+  规则只放本机全局配置的话，`cp -r` 到另一台机器会算出不同的哈希，R1 第 2 条验收当场失效
 
 ---
 
@@ -334,7 +343,7 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | ~~D4~~ | ~~racy git：是否允许写 `.git/index`~~ | **已决策（2026-10-11）：自建 stat 缓存，不写 `.git/index`** | [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md) |
 | **D5** | VCS 无关化：`dir` backend 排 **M1.5**、`svn` 排 **M3** | 见 [ADR-0003](docs/adr/0003-VCS-无关化.md) | ADR-0003 |
 | **D6** | `svn backend` 的性能从未实测——`svn status` 要扫整个工作副本，可能比 git 慢一个量级 | 实现 svn backend 前 | ADR-0003 §6 |
-| **D7** | **12 处接口面尚未定义**（`--json` schema / `config.toml` schema / `read` 的谓词与 stdout 格式 / lock 归属 / 待裁决队列 / `verify --deep` / `cache gc` …） | M1 开工前先补 G1/G6/G7 | [ARCHITECTURE §10.5](ARCHITECTURE.md) |
+| **D7** | **10 处接口面尚未定义**（`--json` schema / lock 归属 / 待裁决队列 / `verify --deep` / `cache gc` / `sync --all` …）。~~其中 G6（`read` 的谓词与 stdout）与 G8（配置 schema）2026-10-13 已补 → ARCHITECTURE §1.1 / §2.2~~ | M1 开工前先补 G1/G7 | [ARCHITECTURE §10.5](ARCHITECTURE.md) |
 | **D8** | `dir` 的冷路径实测 274–324ms，门槛定 500ms 是**单机余量估计**；跨机器未验证 | 有其他机器时复测 | PRD R4 |
 
 > **D1/D2 的存在本身就是防遗忘机制**：把"为什么现在不优化"和"什么时候必须回头优化"
@@ -351,11 +360,12 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | 当前目录无任何 VCS | **正常走 `dir` backend**（不是错误）——不猜父目录、不自动 `git init` | 0 |
 | `src_kind` 与现场不符 | 报 `backend 不符`，提示 `idx build` 重建；**不静默按现场 backend 重读** | 2 |
 | `dir` 下有文件不可读 | 报 `UNVERIFIABLE`——**不得静默跳过**。跳过会让清单哈希不可重算（I7′ 当场失效） | 2 |
-| 覆盖规则集与建索引时不同 | 旧 `src_id` 原理上不可重算 → `UNVERIFIABLE`，提示重建 | 2 |
+| 覆盖规则集与建索引时不同 | 标记里的 `cov` 与当前规则指纹不符 → 报 `覆盖规则已变更`，提示重建（**不是** `UNVERIFIABLE`——`src_id` 本身仍可重算，是它的**断言基础**变了） | 2 |
 | `--rev` 指向不存在的提交 / 在 `dir` 下使用 | 报错；`dir` 没有 revision 概念 | 2 |
 | 状态目录不可写 / 拿不到锁 | 报错；**门禁放行**（环境问题不阻断提交） | 2 |
 | 仓库存在但没有提交（unborn HEAD） | 报 `尚无提交，无可索引内容`；**`sync` 不写标记** | 2 |
-| `INDEX.md` 不存在 | `status` 报 `未建立索引`；`verify` **放行**（见 R8） | `status` 3 / `verify` 0 |
+| `INDEX.md` 不存在 | `status` 报 `未建立索引`；`verify` **放行**（见 R8）；`read` 报 `未建立索引` 并提示 `idx build` | `status` 3 / `verify` 0 / `read` 2 |
+| `read` 请求的路径不在项目中 | **先预检全部路径再输出**；任一不合法即报错退出，**一个字节的条目都不输出** | 2 |
 | `INDEX.md` 标记损坏 | 报 `标记损坏`，**不退化成"无标记"** | 2 |
 | `src_id` 不在本地（浅克隆 / **amend·rebase 后 gc**） | 报 `UNVERIFIABLE`，提示 `idx sync` 重建；**`verify` 放行并警告** | 2 |
 | 覆盖集合为空 | 报 `覆盖集合为空`，不写空索引 | 2 |

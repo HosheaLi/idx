@@ -49,12 +49,135 @@ idx cache   gc | stat
 >
 > 提交永远是调用方的决定——这是防循环的结构性保证，不是可配置项。
 
+### 1.1 `idx read` 的谓词与输出契约（G6）
+
+§10.5 的 **G6** 问两件事：`read` 走哪个**谓词**、stdout **长什么样**（E2E 要逐行断言）。
+两条都要精确到字节——否则「新鲜度先于内容」（R2）只是一句话，不是契约。
+
+#### 谓词：覆盖谓词 + **被请求路径**的局部比对
+
+§3.4 把 `read` 列为工作区谓词的消费者，§9.1.3.1 又说 L2 默认不做——
+两句话摆在一起，`read` 的默认行为就是未定义的。**定为：**
+
+| 命令 | 默认问什么 | 显式加 L2 |
+|---|---|---|
+| `status` | 覆盖谓词（L1） | `--worktree` |
+| `verify` | 覆盖谓词（L1） | 无——门禁只需要这一个 |
+| **`read`** | 覆盖谓词（L1）**＋ 被请求路径的局部比对** | 无——要全量用 `status --worktree` |
+
+**为什么 `read` 比 `status` 多这一步**：PRD §7 成功判据第 3 条写的是
+「任何时刻的陈旧都能在**读取时**看到」，而读取时刻就是 `idx read`。若它只看 L1，
+「改了文件还没提交」这种陈旧在读取时**看不到**——而那恰是 agent 一边改一边读的常态，
+判据就落空了。
+
+**为什么这一步不贵**：局部比对只读**被请求的那几个文件**，不遍历目录、
+不用 stat 缓存、不碰工作区里的其他文件。成本 = 1 个 `diff --quiet`（9.4ms）
+＋ N 次文件哈希（微秒级）。**它不是 §3.2 的全量 L2**（122ms 热 / 324ms 冷）。
+
+> **多路径时按命令行参数顺序输出**——E2E 才能逐行断言。不是「索引里的顺序」。
+
+#### stdout 精确格式
+
+**无 ANSI 颜色、无列对齐填充、UTF-8、`\n` 行尾。** 三段：
+
+**① 新鲜度头（恒为第 1 行）**
+
+```
+<STATUS> <覆盖断言> | <请求断言>
+```
+
+| STATUS | 何时出现 | exit |
+|---|---|---|
+| `CLEAN` | 覆盖谓词为真，且请求的每个路径都未变 | 0 |
+| `STALE` | 覆盖谓词为假，或任一请求路径已变 | 1 |
+| `UNVERIFIABLE` | `src_id` 无法在本副本上重算（浅克隆 / amend 后 gc） | 2 |
+| `OVERDUE` | 整份索引的**断言基础**变了：`cov` 与当前覆盖规则指纹不符，或 `model`/`prompt` 与当前配置不符（§4.1） | 2 |
+
+四种 STATUS、五种头行模板（`（）` 是**全角**括号——路径里可能出现半角括号，用全角才不会歧义）：
+
+```
+CLEAN 覆盖 HEAD（<src_id>） | 覆盖集合 <N> 个文件 | 请求 <n> 个，已变 0 个
+STALE 覆盖 HEAD（<src_id>） | 覆盖集合 <N> 个文件 | 请求 <n> 个，已变 <k> 个（未提交）
+STALE 未覆盖 HEAD（<src_id> → <HEAD>） | 覆盖集合内 <M> 个文件已变 | 请求 <n> 个，已变 <k> 个
+UNVERIFIABLE src_id <src_id> 无法在本副本上重算 | 运行 idx build 重建索引
+OVERDUE <什么变了>（标记 <旧值>，当前 <新值>） | 运行 idx build 重建索引
+```
+
+`<什么变了>` 只有两种取值：`覆盖规则已变更`（`cov` 不符）与 `模型已变更`（`model`/`prompt` 不符）。
+两者都是「整份索引的断言基础变了」——不是某个文件陈旧，所以不能报 `STALE`。
+
+`src_id` 与 `HEAD` 都在头行里**输出完整值**（不截断）：读取方据此就能自己复核（防线①），
+截断等于把这条能力削掉。
+
+**② 逐路径明细（仅当存在非 `CLEAN` 的路径；否则整段不出现）**
+
+```
+  <状态>  <path>  <说明>
+```
+
+- 状态只有四个：`已变` `MISSING` `ORPHAN` `EXCLUDED`
+- 字段间**固定两个空格**，不做列对齐（对齐会让 E2E 断言依赖终端宽度）
+- 明细行数 == 异常路径数
+
+```
+  已变  src/auth/session.go  工作区 3f2a91b4c7d0 ≠ 基线 8f4b2c1d9e0a
+  MISSING  src/new/feature.go  在覆盖集合内、索引无条目
+  ORPHAN  src/old/legacy.go  索引有、覆盖集合无（文件已删或已移出集合）
+  EXCLUDED  src/big/FileUtils.java  后缀在白名单内但 757KB > 256KB
+```
+
+**③ 分隔线与条目正文**
+
+```
+---
+<条目块 1>
+
+<条目块 2>
+```
+
+- 分隔线固定一行 `---`
+- **条目块 = `INDEX.md` 里的原样字节**（从 `## <path> <digest>` 行起，到下一个条目头之前，
+  去掉尾部空行）。不重排、不重新序列化——**读出来的东西必须与写进去的逐字节相同**
+- 块数 == 请求路径数。索引里没有该路径的条目时，用占位块顶上（读者据此知道"不是漏印"）：
+
+```
+## src/new/feature.go
+（索引中没有这个文件的条目；它在覆盖集合内 —— 运行 idx sync 补上）
+```
+
+**完整样例**（`src/auth/session.go` 有未提交改动，`src/store/redis.go` 干净）：
+
+```
+$ idx read src/auth/session.go src/store/redis.go
+STALE 覆盖 HEAD（0123456789abcdef0123456789abcdef01234567） | 覆盖集合 6616 个文件 | 请求 2 个，已变 1 个（未提交）
+  已变  src/auth/session.go  工作区 3f2a91b4c7d0 ≠ 基线 8f4b2c1d9e0a
+---
+## src/auth/session.go 8f4b2c1d9e0a
+F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
+S: 会话 TTL 必须 ≤ token 自身 exp @issueTTL
+
+## src/store/redis.go 1a2b3c4d5e6f
+F: 封装 Redis 连接池与键前缀约定
+```
+
+#### 参数与错误
+
+- 至少一个 `<path>`。一个都不给 → 用法错误，**exit 2**（`read` 的语义是"读这几个"，
+  不给就退化成"读整份"，那与 R2「不要求整份加载」相抵触）
+- **先预检全部路径再输出**：任一路径不存在于项目中 → 报错并 exit 2，
+  **一个字节的条目都不输出**（输出要么完整、要么没有；半份输出会被当成"其余的不存在"）
+- `INDEX.md` 不存在 / 没有标记 → `未建立索引`，提示 `idx build`，exit 2
+  （与「标记损坏 → exit 2」同类：没有任何可断言的东西）
+- `cov` 不符 → `OVERDUE`，exit 2。**门禁只在 exit 1 阻断**，所以这不卡提交；
+  但 M1 阶段还没有 `idx build`，出路是把 `.idx.toml` 改回去（M1.5 起有 build）
+
 ## 2. 状态布局
 
 ```
 <root>/
 ├── AGENTS.md         # 一行指针（缺失则创建，存在则追加，幂等）
 ├── INDEX.md          # 索引本体 —— 唯一的正确性来源，随代码走
+├── .idx.toml         # **项目配置**：backend + 覆盖规则。随项目版本化（§2.2）
 └── <状态目录>/        # 全部本地状态；按 backend 解析（见下）
     ├── lock          # 串行化
     ├── stat.tsv      # 自建 stat 缓存（§3.2）
@@ -65,8 +188,13 @@ idx cache   gc | stat
 ~/.cache/idx/         # 全局内容寻址缓存，跨仓库跨克隆共享
     └── <sha256(内容+prompt版本+模型id)>.json
 
-~/.config/idx/config.toml   # 仓库清单 + 模型配置
+~/.config/idx/config.toml   # **本机配置**：模型 + 仓库清单。不含覆盖规则
 ```
+
+> **两个配置文件的区别不是风格，是责任**：`.idx.toml` 决定**覆盖集合**，
+> 而覆盖集合决定 `INDEX.md` 的内容与 `src_id` 的重算结果，所以它**必须随项目走**；
+> `config.toml` 装的是"这台机器上我想用哪个模型、有哪些仓库"，换台机器本就该换。
+> 判据见 §2.2 开头。
 
 ### 2.1 状态目录怎么解析
 
@@ -91,6 +219,136 @@ idx cache   gc | stat
 > `idx init` 会在存在 `.gitignore` 时自动加一行。
 
 **丢掉状态目录只损失缓存与墓碑，不损失正确性**——正确性的唯一来源是 `INDEX.md` 的标记与摘要。
+
+### 2.2 配置：两个文件，两种责任（G8）
+
+§10.5 的 **G8** 问的是 `config.toml` 的 schema、匹配语义、仓库清单、全局 vs per-repo。
+**先回答最后那个**，因为其余三个都由它决定。
+
+**判据（不是偏好）**：覆盖规则决定**覆盖集合**，覆盖集合决定 `INDEX.md` 的内容与
+`src_id` 的重算结果。而 R11 的验收要求「把项目目录 `cp -r` 到另一台机器，
+`idx status` 仍能正确判定新鲜度（I7′）」——`dir` backend 的 `src_id` 就是**清单 sha256**。
+规则若只活在本机的全局配置里，同一份代码在两台机器上会算出**不同的哈希**，I7′ 当场失效。
+
+> **结论：覆盖规则必须随项目走；模型与仓库清单留在本机。**
+
+| 文件 | 位置 | 装什么 | 进版本控制 |
+|---|---|---|---|
+| **项目配置** | `<root>/.idx.toml` | `backend` + 覆盖规则 | ✅ **必须**——否则 I7′ 失效 |
+| **本机配置** | `~/.config/idx/config.toml` | 模型 + 仓库清单 | ❌ |
+
+#### `<root>/.idx.toml`
+
+```toml
+# 数据源。省略 = 现场探测（.git/ → git，.svn/ → svn，都没有 → dir）
+backend = "git"
+
+[coverage]
+# 单文件体积上限（字节）。省略 = 262144（256 KB）
+max_file_bytes = 262144
+
+# 后缀白名单。省略 = 内置默认（§9.1）。
+# **给出即整体替换**——不做"追加"：白名单是个可枚举集合，
+# 两种合并语义叠在一起，就没人算得出"到底包含哪些后缀"。
+extensions = ["go", "py", "ts", "tsx", "js", "jsx", "java", "kt",
+              "rs", "rb", "c", "h", "cpp", "swift", "md", "toml",
+              "yaml", "yml", "json", "xml", "properties", "html",
+              "css", "scss", "sql", "jsp", "ftl"]
+
+# 额外排除规则。**追加到内置排除表**（语义见下）。
+exclude = ["gen/", "*.pb.go"]
+
+# 可选预设。省略 = 不开。目前只有一个取值。
+preset = "vendor-libs"
+```
+
+#### 排除规则的匹配语义（只有两种形态）
+
+| 形态 | 判据 | 语义 | 例 |
+|---|---|---|---|
+| **目录** | 以 `/` 结尾 | **目录前缀**：路径的目录段序列以它开头 → 整棵子树排除 | `node_modules/`、`WEB-INF/static/`、`gen/` |
+| **基名 glob** | 不含 `/` | 匹配**任意深度**的文件基名，`path.Match` 语义（`*` 不跨 `/`），**大小写不敏感** | `*.min.js`、`*.pb.go` |
+| 其他 | 含 `/` 但不以 `/` 结尾 | **配置错误**：exit 2，并指出上面两种合法形态 | `src/*.go` ✗ |
+
+> **为什么不支持正则**：§9.1.1 的实测结论是「按名字判定的规则都会误杀代码」，
+> 而误杀是**永久失明**（agent 不知道自己没有）。正则只会让误杀更难被发现。
+> 规则越少越显式，才越容易做到 R10 要求的「每条规则报出自己的命中清单」。
+>
+> **为什么不做 `!` 反选**：下面几条内置规则是**安全边界**，反选迟早会被人用来关掉它们。
+> 要收窄范围请用 `extensions` 收窄后缀。
+
+**只能加不能减**：`exclude` 是**追加**语义，且没有任何键能删除内置排除表的条目。
+内置表里有几条不是偏好，是防自漂移的结构要求（§9.1）：
+
+| 内置排除 | 不减的理由 |
+|---|---|
+| `.git/` `.svn/` `.hg/` | VCS 元数据，不是项目内容 |
+| **`<状态目录>`**（`.git/idx/`、`.svn/idx/`、`<root>/.idx/`） | **写状态就会改变清单 → 自漂移** |
+| **`INDEX.md`** | 索引把自己也索引进去 → 每次写入都让下一行变 |
+| **`.idx.toml`** | 改规则会同时改变"集合"与"集合里的一个文件"，无法归因 |
+
+> ⚠️ 取消它们会让「写状态 → 清单变 → 报 STALE」这类自激循环回来——所以它不是一个配置项。
+
+#### `cov`：覆盖规则指纹（写进标记，§4.1）
+
+`cov` = **12 个十六进制字符**：
+
+```
+cov = sha256(所有规范化规则行，按字典序排序并去重，每行以 \n 结尾)[:12]
+
+规范化规则行的形态：
+    ext:<后缀>        每个生效的白名单后缀一行（小写、不带点）
+    max:<字节数>
+    rule:<模式>       每条生效的排除规则一行（内置默认 + 配置追加）
+    preset:<预设名>   每个启用的预设一行
+```
+
+它满足 I7′：规则来自 `.idx.toml` 与二进制内置默认，**任何副本上都能独立重算**。
+
+**为什么需要它**：标记里 `model`/`prompt` 变了要判"整份索引过期"，`cov` 是同一类判据——
+它一变，`MISSING`/`ORPHAN`/`EXCLUDED` 的**全部判定基础**都变了。没有它，用户改一行
+`exclude` 只会看到一堆来历不明的 `MISSING`/`ORPHAN`（PRD §8 早已承诺"覆盖规则集不同"
+要有确定行为，而确定行为的前提是先能**检出**它）。
+
+> **升级 `idx` 后若内置默认规则变了，`cov` 会变 → 报 `OVERDUE`，要求重建。**
+> 这是期望行为：规则变了，集合语义就变了。**不"智能"地猜用户想保留旧规则。**
+
+#### `~/.config/idx/config.toml`
+
+```toml
+# 模型（R6）。整段省略 = 内置默认：云端 deepseek-flash。
+[model]
+base_url = "https://api.deepseek.com/v1"
+name = "deepseek-flash"
+# **只写环境变量的名字，永不写 key 本身**（密钥不入库、不进配置）
+api_key_env = "DEEPSEEK_API_KEY"
+timeout_seconds = 30     # 单次请求超时；实测单文件 1.1s
+retries = 2
+
+# 内容寻址缓存（§5.4）。M2 起生效。
+[cache]
+dir = "~/.cache/idx"
+
+# 仓库清单（R3：`idx repos` 读它）。可重复。
+[[repo]]
+path = "~/code/foo"
+name = "foo"             # 省略 = 目录基名
+```
+
+- `reasoning_effort` **不是配置项**——§5.2 实测它是"必须写死"的参数，做成开关只会被误开
+- **配置里不出现任何密钥**，只出现环境变量的名字；该变量缺失 → exit 3 + 打印配置指引（PRD §8）
+- `[[repo]]` 只声明"我关心哪些仓库"，**不含任何覆盖规则**——规则按上面的判据属于项目
+
+#### 优先级与错误
+
+| 项 | 优先级（高 → 低） |
+|---|---|
+| backend | `--backend=<git\|svn\|dir>` → `.idx.toml` 的 `backend` → 现场探测（§3.0.1） |
+| 覆盖规则 | `.idx.toml` → 内置默认 |
+
+配置错误**一律 exit 2 并指出出错的那一行**，不静默取默认值——
+静默取默认会把"我明明排除了 `gen/` 却没生效"变成一次长时间的困惑。
+形状合法的未知键同样报错（拼错 `max_file_byte` 而静默忽略，正是这类困惑的来源）。
 
 ## 3. 数据源抽象与漂移检测
 
@@ -140,12 +398,17 @@ type Source interface {
 
     // CoveredBy 报告记录的快照是否覆盖"最后一次提交/定稿的状态"——**门禁用的谓词**。
     //
+    // covered 是**当前的覆盖集合**（§9.1 在 HEAD 上求值的结果）——必须传，不能省：
+    // 漂移只在覆盖集合内求值（§9.1.4），缺了它就变成"提交里任何一个字节变了都算陈旧"，
+    // 于是改一个 PNG、改一个构建产物都会让门禁阻断提交，直接违反 R10 的验收。
+    //
     // ⚠️ 语义**按 backend 不同**，契约测试要分开断言：
     //   git/svn：**不碰工作区**，改了文件但没提交仍返回 true
     //   dir    ：没有"提交"概念 → 等价于 Changed(idx) 为空，改了文件就返回 false
+    //            （此时 covered 由调用方传入，dir 忽略不了它——它也只在集合内比对）
     //
     // 门禁必须用它而不是 Changed（§3.4）——用 Changed 会死锁（对 git/svn 而言）。
-    CoveredBy(ctx context.Context, idx Indexed) (bool, error)
+    CoveredBy(ctx context.Context, idx Indexed, covered []string) (bool, error)
 
     // Read 读取 rev 对应状态下某文件的内容。
     // git: cat-file <rev>:<path> ｜ svn: cat -r <rev> ｜ dir: 直接读工作区
@@ -157,11 +420,23 @@ type Source interface {
 > "本次提交新增、索引里还没有"的文件（`MISSING`）。若在 `idx.ID`（旧提交）上枚举，
 > 新增文件根本不在集合里，`MISSING` 恒为空。
 > `dir` backend 忽略 `rev`——它每次都遍历工作区。
-// FileMeta 是覆盖集合里的一个条目（候选）。
+> **`CoveredBy` 的 `covered` 参数是后补的**：原签名只有 `(ctx, idx)`，而那条签名
+> **写不出 R8 要的门禁**——R8 的验收公式是
+> `git diff --quiet <src_id> HEAD -- <覆盖集合> ':(exclude)INDEX.md'`，
+> 覆盖集合是谓词本身的一部分。缺了它，改一个 PNG 也会阻断提交（违反 R10）。
+> 这与 §3.4 的死锁、[TESTING §2](TESTING.md) 里闸门缺 `path` 参数是同一类问题：
+> **签名表达不出的语义，实现时一定会以某种错误的形式被塞进去。**
+>
+> ⚠️ **`covered` 不能直接当 git 的 pathspec 传**（虽然 R8 的公式看着就是那个形状）：
+> `git diff` **不支持** `--pathspec-from-file`（实测 exit 129，Apple Git 2.54），
+> 而 6,616 个路径拼成命令行约 200KB，逼近 macOS 的 ARG_MAX（256KB）。
+> 实现走两段式：先 `git diff --quiet <id> HEAD`（无差异即返回，9.4ms、不随规模变），
+> 有差异才 `git diff --name-only <id> HEAD`，在**客户端**与 `covered` 求交。
+> 分批传 pathspec 会把 1 次子进程变成十几次，恰好毁掉这条路唯一的优点。
 
 | backend | `Identify` | `CoveredBy` | `Changed` | `Read` | 状态目录 |
 |---|---|---|---|---|
-| **git** | `rev-parse HEAD` | `diff --quiet <id> HEAD`（**不碰工作区**） | `diff --name-only <id>` + 未跟踪 | `cat-file <rev>:<path>` | `<git-dir>/idx/` |
+| **git** | `rev-parse HEAD` | `diff --quiet <id> HEAD`；有差异时 `diff --name-only` + 客户端与 `<covered>` 求交（**不碰工作区**） | `diff --name-only <id>` + 未跟踪 | `cat-file blob <rev>:<path>` | `<git-dir>/idx/` |
 | **svn** | `info --show-item revision` | `diff -r <id>`（不碰工作区） | `status -q` + 摘要比对 | 工作区文件 | `<wc>/.svn/idx/` |
 | **dir**（无 VCS） | 清单 sha256 | **等价于 `Changed`**（无"提交"概念） | 与 `idx.Baselines` 逐条比对 | 工作区文件 | `<root>/.idx/` |
 
@@ -171,7 +446,7 @@ type Source interface {
 
 ```
 ① --backend=<git|svn|dir>   命令行显式指定，最高优先级
-② config.toml 的 backend=   per-repo 配置
+② .idx.toml 的 backend=     项目配置（§2.2）——它随项目走，所以优先级高于现场探测
 ③ 现场探测：有 .git/ → git ｜ 有 .svn/ → svn ｜ 都没有 → **dir**
 ```
 
@@ -319,14 +594,18 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 ### 3.4 两个谓词，两个消费者——绝不能混用
 
 ```
-覆盖谓词   Source.CoveredBy(snap)          —— **不碰工作区**
-           ├─ 消费者：门禁 idx verify
+覆盖谓词   Source.CoveredBy(snap, covered)   —— **不碰工作区**
+           ├─ 消费者：门禁 idx verify（+ idx status 的 L1）
            └─ 问的是：索引覆盖到"最后一次提交/快照"了吗？
 
-工作区谓词  Source.Changed(snap)            —— 含未提交改动
-           ├─ 消费者：idx status --worktree / idx read
+工作区谓词  Source.Changed(snap)             —— 含未提交改动
+           ├─ 消费者：idx status --worktree、**idx read 的局部比对**（§1.1）
            └─ 问的是：索引相对当前工作区差多少？
 ```
+
+> **`read` 两者都用**（§1.1）：覆盖谓词回答"这份索引还作数吗"（9.4ms），
+> **被请求路径**的局部比对回答"你正要读的这几个文件变了没有"（微秒级）。
+> 只有前者会让"改了文件没提交"在读取时刻变得不可见，那是 PRD §7 判据 3 要挡的静默陈旧。
 
 **门禁必须用覆盖谓词。** 用工作区谓词会**死锁**：
 
@@ -418,7 +697,7 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 ```markdown
 # 代码索引
 
-<!-- idx-state: {"v":3,"src_kind":"git","src_id":"<commit sha>","model":"deepseek-flash","prompt":"v2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"<commit sha>","cov":"8f4b2c1d9e0a","model":"deepseek-flash","prompt":"v2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -437,16 +716,19 @@ S?: Redis key 前缀改动会同时影响 api/middleware.go 的登出逻辑 @key
 |---|---|
 | `src_kind` | `"git"` / `"svn"` / `"dir"`——决定 `src_id` 与每条目摘要怎么解释 |
 | `src_id` | **漂移检测的唯一依据**（见 §3）；同时是防线①——读取方拿它跟当前状态一比就知道要不要细查，**不需要 idx 二进制** |
-| `model` / `prompt` | 换模型或改 prompt 后整份索引判为过期，无需额外状态 |
+| `cov` | **覆盖规则指纹**（§2.2）：12 hex，规则变了整份索引的集合语义就变了，判 `OVERDUE` 要求重建 |
+| `model` / `prompt` | 换模型或改 prompt 后整份索引判为过期（§1.1 的 `OVERDUE`），无需额外状态 |
 
 > `v2` 的字段名是 `src_id`。改成 `src_kind` + `src_id` 是
 > [ADR-0003](docs/adr/0003-VCS-无关化.md) 的直接结果：无 VCS 时没有"commit"可言。
-> **v2 标记在 v3 下判为"无法识别"并要求重建**（不猜着读）。
+> `v3` 缺 `cov`——覆盖规则变更**不可检出**，用户只会看到一堆来历不明的
+> `MISSING`/`ORPHAN`（§2.2）。
+> **`v2` / `v3` 标记在 `v4` 下都判为"无法识别"并要求重建**（不猜着读）。
 
 **三条硬规则：**
 
-1. **`src_id` 必须是"任何副本上都能独立重算"的值**（I7′，见 §3.1）。
-   git 用 commit sha；svn 用 revision；dir 用清单 sha256。
+1. **`src_id` 与 `cov` 都必须是"任何副本上都能独立重算"的值**（I7′，见 §3.1）。
+   git 用 commit sha；svn 用 revision；dir 用清单 sha256；`cov` 用 §2.2 的规则指纹。
    **绝不存 tree oid、本机序号、绝对路径或任何"别处算不出来"的东西**——
    理由与实测见 §3.6。
 2. **标记里绝不能出现运行时刻的时间戳。** 写 `生成于 <now>` 会让每次重跑都变字节，
@@ -716,7 +998,7 @@ sync 结束，进程退出，内存归还
 | 压缩产物 | **`*.min.js` / `*.min.css` 一律排除**——后缀白名单挡不住它们，它们是合法的 `.js` |
 | 路径排除（内置） | `.git` `.svn` `.hg` 等 VCS · `node_modules` `vendor` `bower_components` `third_party` 等**约定俗成的外部依赖目录** · `target` `build` `dist` `DerivedData` `.dart_tool` 等构建产物目录 · `.claude` `.qoder` `.cursor` 等 **agent 工作目录** · `INDEX.md` 自身 |
 | 路径排除（内置之二） | **`<状态目录>`**（`.git/idx/`、`.svn/idx/`、`<root>/.idx/`）——**必须排除，否则写状态就改变清单 → 自漂移**。现在只靠 `.tsv`/`lock` 恰好不在后缀白名单，一旦状态目录里出现 `.json` 就会出事 |
-| 路径排除（用户） | `config.toml` 的 `exclude` 表 |
+| 路径排除（用户） | `<root>/.idx.toml` 的 `exclude` 表（追加，不可减；语义见 §2.2） |
 | 路径排除（可选预设） | `preset = "vendor-libs"` —— 按**库名目录**排除（`jquery/` `spreadJs/` `codemirror/`…）。**默认不开**：它是启发式，会误杀含库名的自有代码（见 §9.1.1） |
 
 **内容层**（需要读文件，**只对新增/漂移的文件跑**）
@@ -900,7 +1182,8 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 需要读工作区——而那类文件本来就不在覆盖集合里（见 §3.3），所以不存在这个开销。
 新增文件在 `sync` 时才做完整判定（即上一条的重算）。
 
-用户在 `config.toml` 里可增删白名单与排除表——**这是 R2/R4 能否成立的开关**。
+用户在 `<root>/.idx.toml` 里可增删白名单与排除表——**这是 R2/R4 能否成立的开关**，
+也是 §2.2 要求它随项目版本化的原因。
 
 ### 9.2 六种状态
 
@@ -938,6 +1221,7 @@ EXCLUDED     排除 27 个      ├ 超过体积上限 2 个（**是 .java**）�
 ├── cmd/idx/main.go          # 只做参数解析与依赖装配
 ├── internal/
 │   ├── source/              # Source 接缝（§3.0，见 docs/adr/0003）
+│   │   ├── sourcetest/      # **契约测试套件**（TESTING §4.0）——三个 backend 共用
 │   │   ├── gitrepo/         # backend: git（唯一调用 os/exec git 的地方）
 │   │   ├── dirsrc/          # backend: dir / 无 VCS（M1.5）——最高频场景
 │   │   └── svnrepo/         # backend: svn（M3）
@@ -951,6 +1235,10 @@ EXCLUDED     排除 27 个      ├ 超过体积上限 2 个（**是 .java**）�
 ├── PRD.md  ARCHITECTURE.md  TESTING.md  CONTEXT.md
 └── README.md
 ```
+
+> **`sourcetest` 是一个能被别的包 import 的普通包**（不是 `_test.go`）：
+> 契约测试的定义处必须与三个 backend 的实现处分离，否则"同一套契约"会退化成
+> 三份各写各的测试。它只被测试代码 import。
 
 M1 只实现 `source/gitrepo` / `indexfile` / `drift` / `statcache` 与
 `status`/`verify`/`read` 三个子命令。`entry` 与 `modelfile` 到 M2 才动。
@@ -976,9 +1264,9 @@ M1 只实现 `source/gitrepo` / `indexfile` / `drift` / `statcache` 与
 | **G3** | `idx cache gc \| stat` 的语义（删什么、打印什么、管 `~/.cache` 还是 `stat.tsv`） | M1.5 | 低 |
 | **G4** | `idx repos` 的输出格式与成本（是否 N 次子进程、失败仓库怎么显示） | R3 验收 | 中 |
 | **G5** | `idx init --hook` 在 `dir` backend 下的行为 | M1.5 | 低 |
-| **G6** | `idx read` 走哪个谓词（§3.4 把它列为工作区谓词的消费者，但 L2 默认不做）+ stdout 精确格式（E2E 要断言） | **M1** | **高** |
+| **G6** | ~~已补（2026-10-13）~~ → **§1.1**：`read` 的谓词（L1 + 被请求路径的局部比对）与 stdout 精确格式 | **M1** | **高** |
 | **G7** | `lock` 的归属：谁拿、拿不到怎么办、超时多少。只读命令**不该**拿锁（违反 I9） | **M1** | 中 |
-| **G8** | `config.toml` 的 schema（键名、匹配语义 glob/前缀/正则、仓库清单、全局 vs per-repo） | R2/R10 的「可配置」验收 | **高** |
+| **G8** | ~~已补（2026-10-13）~~ → **§2.2**：`.idx.toml`（项目，随项目走）+ `config.toml`（本机）双文件 schema、两种排除语义、`cov` 指纹 | R2/R10 的「可配置」验收 | **高** |
 | **G9** | 「待裁决队列」的落地形式（被引用 4 次，§2 布局里没有它） | §7.3 | 中 |
 | **G10** | `idx verify --deep` 不在命令面、不在里程碑，但 I3 依赖它；且 §8 的「逐条检查」对 I4/I5/I5′/I7′/I8/I9 **不成立**——那些是**运行间性质** | I3 的兑现 | 中 |
 | **G11** | 摘要碰撞的兜底：12 hex 在 6,616 文件量级碰撞概率约 8×10⁻⁸（可忽略），但要写明「基线只在**同一文件自身**的基线上比较，不做跨文件去重」 | §3.3 | 低 |
@@ -986,6 +1274,9 @@ M1 只实现 `source/gitrepo` / `indexfile` / `drift` / `statcache` 与
 
 > **为什么单列一节而不是散在正文**：这些是「还没想」，不是「想清楚了不做」（那是 §11）。
 > 混在一起会让读者以为规格已经完整。
+>
+> **G6 / G8 已于 2026-10-13 补齐**（分别落在 §1.1 与 §2.2）。原问题描述保留在表里，
+> 以便对照「当初到底缺什么」；编号不重排，避免打乱别处的引用。
 
 ## 11. 有意不做的事
 
