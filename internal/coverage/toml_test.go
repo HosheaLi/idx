@@ -1,12 +1,15 @@
 package coverage
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/HosheaLi/idx/internal/tomlx"
 )
 
 // writeConfig 把一段 .idx.toml 内容写进一个临时项目根，返回根目录。
@@ -351,5 +354,67 @@ extensions = ["go",
 	err := loadErr(t, writeConfig(t, body), 5)
 	if !strings.Contains(err.Error(), "src/*.go") {
 		t.Fatalf("错误信息 %q 未指出出错的数组项", err.Error())
+	}
+}
+
+// TestLoadRules_TypeMismatchAndArraySection 补齐"类型不符 / 数组表"这几条错误分支。
+//
+// 它们都是"静默失效"的反面：配置写错了，必须报错并指出行号（§2.2）。
+func TestLoadRules_TypeMismatchAndArraySection(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     string
+		wantLine int
+		wantMsg  string
+	}{
+		{"backend 给了整数", "backend = 42\n", 1, "字符串"},
+		{"backend 值不认识（顶层）", "backend = \"hg\"\n", 1, "backend"},
+		{"max_file_bytes 给了字符串", "[coverage]\nmax_file_bytes = \"262144\"\n", 2, "整数"},
+		{"extensions 给了字符串而不是数组", "[coverage]\nextensions = \"go\"\n", 2, "数组"},
+		{"exclude 给了字符串而不是数组", "[coverage]\nexclude = \"gen/\"\n", 2, "数组"},
+		{"preset 给了整数", "[coverage]\npreset = 1\n", 2, "preset"},
+		{"[[coverage]] 数组表不是 .idx.toml 的形态", "[[coverage]]\nmax_file_bytes = 1\n", 1, "合法形态"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := loadErr(t, writeConfig(t, c.body), c.wantLine)
+			if !strings.Contains(err.Error(), c.wantMsg) {
+				t.Fatalf("错误信息 %q 未含 %q", err.Error(), c.wantMsg)
+			}
+		})
+	}
+}
+
+// TestAssign_ArrayEntriesFallback 是白盒测试：tomlx 同时给 `Array_`（冻结的文本视图）
+// 与 `ArrayItems`（带行号视图）。万一将来两者脱节（只填了文本视图），
+// 领域校验必须退化成"用键所在行"而不是 panic 或静默漏检。
+func TestAssign_ArrayEntriesFallback(t *testing.T) {
+	var cfg configValues
+	ok := tomlx.Item{
+		Line: 7, Section: "coverage", Key: "exclude",
+		Kind: tomlx.KindStringArray, Array_: []string{"gen/", "*.pb.go"},
+	}
+	if err := assign(&cfg, ok); err != nil {
+		t.Fatalf("assign = %v, want nil", err)
+	}
+	if !reflect.DeepEqual(cfg.exclude, []string{"gen/", "*.pb.go"}) {
+		t.Fatalf("exclude = %q", cfg.exclude)
+	}
+
+	bad := tomlx.Item{
+		Line: 9, Section: "coverage", Key: "exclude",
+		Kind: tomlx.KindStringArray, Array_: []string{"src/*.go"},
+	}
+	var cfg2 configValues
+	err := assign(&cfg2, bad)
+	if err == nil {
+		t.Fatal("非法排除规则应当报错")
+	}
+	var te *tomlx.Error
+	if !errors.As(err, &te) {
+		t.Fatalf("错误类型 = %T, want *tomlx.Error（错误形状必须统一）", err)
+	}
+	if te.Line != 9 {
+		t.Fatalf("退化路径的错误行号 = %d, want 9（键所在行）", te.Line)
 	}
 }

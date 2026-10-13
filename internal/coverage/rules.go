@@ -6,8 +6,9 @@
 // 零文件系统遍历、零 git 调用——遍历是 source 的事。这样 status / verify / sync
 // 三条路径（以及将来 dir backend）对"覆盖集合"用的是同一份判定，不会各写一遍。
 //
-// 依赖方向：本包 import source 与 indexfile，反向没有依赖——
-// 覆盖规则属于上层，backend 不该知道白名单。
+// 依赖方向：本包 import source 与 indexfile（数据源与持久格式），以及 tomlx
+// （最小 TOML 子集扫描器，M2 起与 localcfg 共用）；反向没有依赖——
+// 覆盖规则属于上层，backend 不该知道白名单，扫描器也不该知道后缀白名单。
 package coverage
 
 import (

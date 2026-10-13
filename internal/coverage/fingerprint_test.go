@@ -267,3 +267,27 @@ func reverseStrings(in []string) []string {
 
 // slashPath 把本机路径转成 `/` 分隔，供"指纹里不得出现物理路径"的断言使用。
 func slashPath(p string) string { return filepath.ToSlash(p) }
+
+// TestFingerprintStable 是重构防护测试（M2 切片 23）：把 cov 的**最终字面量**
+// 与它的形状（48 行 / 27 个后缀 / 20 条排除规则）一起钉死。
+//
+// `internal/tomlx` 的抽取是纯重构，一旦它改动了规范化规则，这里立刻红——
+// 那说明"规则集变了"，而不是"测试过时了"，必须停下来查（§2.2）。
+func TestFingerprintStable(t *testing.T) {
+	r := DefaultRules()
+	if len(r.Extensions) != 27 {
+		t.Errorf("后缀白名单 %d 项，want 27（ARCHITECTURE §2.2 / §9.1 的默认集）", len(r.Extensions))
+	}
+	if len(r.Exclude) != 20 {
+		t.Errorf("内置排除规则 %d 条，want 20（§2.2 的规范化规则行代码块）", len(r.Exclude))
+	}
+	lines := canonicalLines(r)
+	if len(lines) != 48 { // 27 ext + 1 max + 20 rule
+		t.Errorf("规范化行 %d 行，want 48（27+1+20）", len(lines))
+	}
+	const want = "34f7682fd3bc"
+	if got := r.Fingerprint(); got != want {
+		t.Fatalf("cov 变了：got %q, want %q —— 规范化规则被改动，先停下查原因，不要改这个字面量", got, want)
+	}
+	t.Logf("cov=%s 行数=%d 后缀=%d 排除规则=%d", r.Fingerprint(), len(lines), len(r.Extensions), len(r.Exclude))
+}
