@@ -189,17 +189,17 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 |---|---|---|---|---|
 | 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记（v4），区分"无标记"与"标记损坏" | M1 | ✅ 已完成（含 v4/backend/`cov` 校验，100% 覆盖） |
 | 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m`；**非法标记拒绝序列化**（写不出一个不能断言的标记） | M1 | ✅ 已完成 |
-| 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | M1 | ⬜ |
+| 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | M1 | ✅ 已完成（含摘要缺失/非法 → `DigestOK=false`；indexfile 99.0%） |
 | 4 | `source.Identify()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | M1 | ✅ 契约测试已立住（git 全绿，含 `rev` 语义、含空格/中文路径语料、子目录与 worktree 集成） |
-| 5 | `drift.Classify` | §9.2 的六种状态 | M1 | ⬜ |
-| 6 | `source.Changed(idx)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | M1 | 🟡 契约已覆盖（含未跟踪、改回归零）；**`cat-file` 探活与 racy 冷路径未做** |
-| 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | M1 | ⬜ |
-| 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | M1 | ⬜ |
+| 5 | `drift.Classify` | §9.2 的六种状态 | M1 | ✅ 已完成（纯函数 100%；前置门 `Precheck` 同批落地，文案逐字节测） |
+| 6 | `source.Changed(idx)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | M1 | ✅ 已完成（`--end-of-options`、空 rev 报错；探活**改用 `rev-parse --verify --quiet <id>^{commit}`**——Apple Git 2.54 的 `cat-file -e` 对缺失对象返回 **128** 而非 1，按退出码分不开"对象不在本副本"与"git 故障"） |
+| 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | M1 | ✅ 已完成（92.6%；实测 6,804 文件 clone 态：热 **146.7ms** / 冷 **302.3ms**；缓存摘要改全 0 后结论逐字节不变） |
+| 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | M1 | ✅ 已完成（随切片 3；`status --why` 计数 `DIGEST_MISSING`，E2E 钉住） |
 | 6d | `source.CoveredBy(idx, covered)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：集合内摘要比对 | M1 | 🟡 契约已覆盖（含「没提交仍为 true」与集合外变化不影响）；dir 待 M1.5 |
 | 6e | `source.Read(rev, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | 🟡 契约已覆盖 git；dir/svn 待 M1.5 / M3 |
-| 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ⬜ |
-| 8 | `idx read` | 新鲜度先于内容输出 | M1 | ⬜ |
-| 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ⬜ |
+| 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ✅ 已完成（六行恒打印；`--why` / `--excluded` / `--worktree`；E2E 逐行断言） |
+| 8 | `idx read` | 新鲜度先于内容输出 | M1 | ✅ 已完成（§1.1 逐字节：头行 4 种 + 明细 4 种 + 条目原样块；L1＋被请求路径的 L1′） |
+| 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ✅ 已完成（死锁回归 E2E 含**反面断言**：`git add` 后 `verify` exit 0，同一时刻 `status --worktree` 必须报漂移） |
 
 ### 5.1 里程碑划分（M1 只做 git）
 
@@ -213,6 +213,22 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | **M1.5** | **`idx build` 的最小写入路径 + `dir` backend** | ① **无 VCS 目录**上 `build`→`status`→`read` 全链路可用<br>② 契约测试对 **git 与 dir 都通过**<br>③ `cp -r` 到别处后身份仍匹配（I7′）<br>④ dir 热 ≤300ms / 冷 ≤500ms |
 | **M2** | `entry`（三条闸门）+ `modelfile` + `sync` | 见 §6 边界表 |
 | **M3** | `svn` backend | `svn status -q` 的性能实测后定门槛 |
+
+> **M1 状态：已完成（2026-10-13）**，四条判据逐条有新鲜证据：
+>
+> | 判据 | 证据 |
+> |---|---|
+> | ① 全绿 + 纯函数包 ≥90% | `drift` **100%**、`indexfile` **99.0%**、`coverage` **96.1%**、`statcache` **92.6%**、`gitrepo` 88.7%（集成为主，按 §3 不追行数）；`gofmt -l` 空、`go vet ./...` 干净 |
+> | ② 真实仓库上三命令可用 | 进程内 E2E 22 条 + 二进制级 shell 演练（干净／改动／`git add`／提交后／无 INDEX.md／非 git 目录／用法错误各分支的 stdout 与 exit code 逐条核对） |
+> | ③ 契约测试（只对 git） | `sourcetest` 对 git backend 全绿，切片 4 的集成场景（`file://` 克隆、`gc --prune=now`、子目录调用、worktree、`--depth=1`）全绿 |
+> | ④ 完整 `status` ≤150ms | **6,804 文件 `file://` clone 态仓库：中位数 96.7ms**（7 样本 94.3–118.1ms）。同仓 `--worktree`（L2）：冷 302.3ms / 热 146.7ms（PRD R4 的 clone 态上限 1s） |
+>
+> 复现：`go test ./...` 与 `IDX_PERF=1 go test ./internal/cmd/ -run TestStatusPerformance -v`
+> （性能夹具按 §5 的夹具纪律：真实形态目录树 + `file://` 克隆 + 逐条打印子进程清单）。
+>
+> **M1 有意留下的口子**（都在 ARCHITECTURE §10.5 有编号，不假装已解决）：
+> `--json`（G1 schema 未定义 → 显式 exit 2 拒绝，不静默忽略）、
+> `lock`（G7 归属未定义；M1 全是只读命令 → 不拿锁，`stat.tsv` 用 tmp+rename 原子写）。
 
 > **`idx build` 从 M2 提前到 M1.5**：它是 `dir` backend 的前置条件，
 > 而且是"写 INDEX.md"的最小路径——没有它，M1.5 的判据全部不可达。

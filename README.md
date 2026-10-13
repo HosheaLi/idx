@@ -3,10 +3,14 @@
 > 在项目根维护一份**能自我证明新鲜度**的代码索引，让 AI coding agent 用几十毫秒（2000 文件量级）确认它可信，
 > 再用最少的 token 拿到项目全局认知。
 
-**状态：M1 实现中。** 已完成 `internal/indexfile` 的标记解析/序列化（v4，含往返与
-非法拒绝测试）与 `internal/source` 接缝 + git backend——**backend 契约测试已立住**
-（TESTING §4.0，同一套测试将来要对 git / svn / dir 各跑一遍）。
-CLI 与三个只读子命令尚未开工。设计已定稿，可执行规格见下方文档。
+**状态：M1 已完成（2026-10-13）。** `idx status` / `idx read` / `idx verify` 三个只读命令可用：
+`indexfile`（标记 v4 + 条目）、`drift`（集合运算 + 标记自洽性前置门）、`coverage`（覆盖规则 +
+`.idx.toml` + `cov` 指纹）、`statcache`（只用于证伪的 stat 缓存）、git backend 的 `Source` 接缝全部落地。
+实测：**6,804 文件 `file://` clone 态仓库上完整 `status` 中位数 96.7ms**（门槛 150ms），
+`status --worktree`（L2）冷 302ms / 热 147ms。
+下一步 **M1.5**：`idx build` 的最小写入路径 + `dir` backend（无版本控制的目录）。
+切片状态与里程碑判据见 [TESTING §5.1](TESTING.md)，本轮接口冻结与决策记录见
+[docs/plan/M1-phase1-接口冻结.md](docs/plan/M1-phase1-接口冻结.md)。
 
 ---
 
@@ -43,17 +47,21 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 ## 仓库结构
 
 ```
-cmd/idx/                  CLI 入口（只做参数解析与装配）        ← 计划
+cmd/idx/                  CLI 入口（只做参数解析与装配）        ← 已完成
 internal/
-  indexfile/              INDEX.md 标记的解析与序列化（纯函数）  ← 已完成（v4）
+  indexfile/              INDEX.md 标记与条目的解析与序列化（纯函数）  ← 已完成（v4）
   source/                 Source 接缝（数据源无关）              ← 已完成（git）
     gitrepo/                唯一调用 git 的地方
     sourcetest/             三个 backend 共用的契约套件（TESTING §4.0）
-  drift/                  漂移分类（纯函数）                     ← 计划
-  statcache/              自建 stat 缓存（只用于证伪，ADR-0002） ← 计划
-  entry/                  条目模型 + 三条机械闸门（纯函数）      ← 计划（M2）
-  modelfile/              模型客户端（OpenAI 兼容）              ← 计划（M2）
+  coverage/               覆盖规则 + .idx.toml + cov 指纹（纯函数） ← 已完成
+  drift/                  漂移分类 + 标记自洽性前置门（纯函数）    ← 已完成
+  statcache/              自建 stat 缓存（只用于证伪，ADR-0002）   ← 已完成
+  cmd/                    三个只读子命令的装配与输出契约          ← 已完成
+  dirsrc/                 backend: dir / 无 VCS（最高频场景）      ← 计划（M1.5）
+  entry/                  条目模型 + 三条机械闸门（纯函数）        ← 计划（M2）
+  modelfile/              模型客户端（OpenAI 兼容）               ← 计划（M2）
 docs/research/            调研档案 + 一次性验证脚本
+docs/plan/                里程碑实施计划与接口冻结记录
 ```
 
 ## 开发
@@ -72,7 +80,7 @@ gofmt -l .               # 格式检查
 
 | backend | 需要什么 | 状态 |
 |---|---|---|
-| `git` | `git` ≥ 2.30 | 🟡 接缝 + 契约测试已立住；`Changed` 的 `cat-file -e` 探活与 racy 冷路径见 [TESTING §5](TESTING.md) 切片 6 |
+| `git` | `git` ≥ 2.30 | ✅ 已完成（探活用 `rev-parse --verify --quiet`；`cat-file -e` 在 Apple Git 2.54 上对缺失对象返回 128，分不开"对象不在本副本"与"git 故障"） |
 | `dir`（**无版本控制**） | **零外部依赖** | 排 **M1.5**（与 `idx build` 的最小写入路径同批） |
 | `svn` | `svn` CLI | 排 **M3** |
 
