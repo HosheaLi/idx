@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -34,6 +35,13 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatalf("EvalSymlinks(%s): %v", root, err)
 	}
+	// 本机配置**默认指向一个空目录**：否则本包任何一条没显式配模型的测试都会去读
+	// 用户真实的 `~/.config/idx/config.toml`——真配了模型就会真发网络请求（慢且不可控），
+	// 而在"真配置存在"与"不存在"两种机器上表现不同。测试必须自洽（TESTING §4.2）。
+	// 需要模型的用例用 `withModelConfig` 覆盖这个变量。
+	t.Setenv("IDX_CONFIG_DIR", t.TempDir())
+	t.Setenv("IDX_TEST_API_KEY", "")
+
 	f := &fixture{t: t, root: root}
 	f.git("init", "--quiet", "-b", "main")
 	f.git("config", "user.email", "idx@example.com")
@@ -124,7 +132,7 @@ func (f *fixture) writeIndex(srcID, cov string, entries string) {
 }
 
 // entry 拼一个条目块（含 12 位摘要）。
-func entry(path, digest string, fields ...string) string {
+func entryBlock(path, digest string, fields ...string) string {
 	b := "## " + path + " " + digest + "\n"
 	for _, fl := range fields {
 		b += fl + "\n"
@@ -163,7 +171,7 @@ func TestStatusExcludedVisibility(t *testing.T) {
 	f.write("logo.png", "\x89PNG\r\n\x1a\n")
 	f.write("node_modules/x/y.js", "var y = 1\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, _ := f.run("status")
 	if code != exitOK {
@@ -217,7 +225,7 @@ func TestReadMissingEntryGetsPlaceholder(t *testing.T) {
 	f.write("a.go", "package main\n")
 	f.write("new.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("read", "new.go")
 	if code != exitDrift {
@@ -238,8 +246,8 @@ func TestReadOrphanEntry(t *testing.T) {
 	f.write("old.go", "package old\n")
 	head := f.commit("init")
 	oldDigest := f.blobDigest("old.go")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口")+"\n"+
-		entry("old.go", oldDigest, "F: 已删"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口")+"\n"+
+		entryBlock("old.go", oldDigest, "F: 已删"))
 
 	f.git("rm", "--quiet", "old.go")
 	f.commit("删 old.go")
@@ -251,7 +259,7 @@ func TestReadOrphanEntry(t *testing.T) {
 	if !strings.Contains(out, "  ORPHAN  old.go  索引有、覆盖集合无（文件已删或已移出集合）") {
 		t.Errorf("应报 ORPHAN 明细:\n%s", out)
 	}
-	if !strings.Contains(out, entry("old.go", oldDigest, "F: 已删")) {
+	if !strings.Contains(out, entryBlock("old.go", oldDigest, "F: 已删")) {
 		t.Errorf("ORPHAN 的正文仍应是索引里的原样字节:\n%s", out)
 	}
 }
@@ -263,7 +271,7 @@ func TestReadExcludedPathExplainsWhy(t *testing.T) {
 	f.write("node_modules/x/y.js", "var y = 1\n")
 	f.write("big.go", strings.Repeat("x", 300*1024))
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("read", "node_modules/x/y.js", "big.go")
 	if code != exitDrift {
@@ -277,18 +285,44 @@ func TestReadExcludedPathExplainsWhy(t *testing.T) {
 	}
 }
 
-// --json 的 schema 未定义（§10.5 G1）：显式拒绝，不静默忽略。
-func TestStatusJSONRejectedExplicitly(t *testing.T) {
+// `--json` 的 schema 已于 M2.5 定义（ARCHITECTURE §10.5 G1 → M2 冻结文档 §8）。
+//
+// 这条**只钉两件文本模式与 JSON 模式的契约关系**，schema 的逐字段细节归
+// `json_test.go`（那个文件是 JSON 实现者的写域）：
+//
+//	① exit code 两种模式逐条一致（PRD §8：机器可读不能改变语义）
+//	② JSON 模式下 stdout **只有** JSON（J6：任何多余字节都会让 `| jq` 失败）
+func TestStatusJSONExitCodeParity(t *testing.T) {
 	f := newFixture(t)
-	code, out, errb := f.run("status", "--json")
-	if code != exitUnknown {
-		t.Fatalf("exit = %d，期望 2", code)
+
+	// 未建立索引：文本模式 exit 3（PRD §8）。
+	codeText, _, _ := f.run("status")
+	if codeText != exitNoIndex {
+		t.Fatalf("文本模式 exit = %d，期望 %d", codeText, exitNoIndex)
 	}
-	if out != "" {
-		t.Errorf("stdout 应为空，实际 %q", out)
+	codeJSON, out, _ := f.run("status", "--json")
+	if codeJSON != codeText {
+		t.Errorf("JSON 模式 exit = %d，文本模式 %d——两种模式必须逐条一致", codeJSON, codeText)
 	}
-	if !strings.Contains(errb, "--json 在 M1 未实现") {
-		t.Errorf("应显式说明未实现，实际 %q", errb)
+	var env struct {
+		Success bool `json:"success"`
+		Data    any  `json:"data"`
+		Error   any  `json:"error"`
+		Meta    struct {
+			Version int `json:"version"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("stdout 必须是合法 JSON（J6：一个字节多余文本都不行）: %v\n%s", err, out)
+	}
+	if env.Success {
+		t.Error("未建立索引时 success 应当为 false（J5：失败路径也要出 JSON）")
+	}
+	if env.Error == nil {
+		t.Error("失败时 error 必须有值")
+	}
+	if env.Meta.Version != 1 {
+		t.Errorf("meta.version = %d，期望 1", env.Meta.Version)
 	}
 }
 
@@ -301,7 +335,7 @@ func TestStatusWorktreeCacheNeverChangesConclusion(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	// 只改工作区、不提交：这正是 L2 存在的理由（L1 看不见）。
 	f.write("a.go", "package main\n\nfunc main() {}\n")
@@ -354,7 +388,7 @@ func TestVerifyPassesWarningWhenUnverifiable(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	old := f.commit("init")
-	f.writeIndex(old, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(old, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	f.git("commit", "--quiet", "--amend", "-m", "改个提交信息")
 	f.git("reflog", "expire", "--expire=now", "--all")
@@ -373,7 +407,7 @@ func TestStatusClean(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("status")
 	if code != exitOK {
@@ -405,7 +439,7 @@ func TestStatusStaleAfterCommit(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	// 提交一次改动：src_id 落后 HEAD，且内容摘要与基线不符。
 	f.write("a.go", "package main\n\nfunc main() {}\n")
@@ -426,7 +460,7 @@ func TestStatusIgnoresChangesOutsideCoverage(t *testing.T) {
 	f.write("a.go", "package main\n")
 	f.write("logo.png", "\x89PNG\r\n\x1a\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	f.write("logo.png", "\x89PNG\r\n\x1a\nchanged")
 	f.commit("改 png")
@@ -462,7 +496,7 @@ func TestStatusOverdueOnCovMismatch(t *testing.T) {
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
 	// 形状合法但与当前规则不符的 cov：模拟"用户改了 .idx.toml 的排除规则"。
-	f.writeIndex(head, "000000000000", entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, "000000000000", entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("status")
 	if code != exitUnknown {
@@ -483,8 +517,8 @@ func TestReadCleanIsByteIdenticalToIndex(t *testing.T) {
 	f.write("a.go", "package main\n")
 	f.write("b.go", "package b\n")
 	head := f.commit("init")
-	entries := entry("a.go", f.blobDigest("a.go"), "F: 入口") + "\n" +
-		entry("b.go", f.blobDigest("b.go"), "F: 另一个")
+	entries := entryBlock("a.go", f.blobDigest("a.go"), "F: 入口") + "\n" +
+		entryBlock("b.go", f.blobDigest("b.go"), "F: 另一个")
 	f.writeIndex(head, defaultCov(), entries)
 
 	code, out, errb := f.run("read", "a.go", "b.go")
@@ -502,10 +536,10 @@ func TestReadCleanIsByteIdenticalToIndex(t *testing.T) {
 	// 条目块必须是 INDEX.md 里的原样字节，不重排、不重新序列化。
 	// （body 由 stdout 的行拼回，末尾没有换行，所以对照物也去掉尾部换行。）
 	body := strings.Join(ls[2:], "\n")
-	if !strings.Contains(body, strings.TrimRight(entry("a.go", f.blobDigest("a.go"), "F: 入口"), "\n")) {
+	if !strings.Contains(body, strings.TrimRight(entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"), "\n")) {
 		t.Errorf("a.go 条目块与 INDEX.md 不一致:\n%s", body)
 	}
-	if !strings.Contains(body, strings.TrimRight(entry("b.go", f.blobDigest("b.go"), "F: 另一个"), "\n")) {
+	if !strings.Contains(body, strings.TrimRight(entryBlock("b.go", f.blobDigest("b.go"), "F: 另一个"), "\n")) {
 		t.Errorf("b.go 条目块与 INDEX.md 不一致:\n%s", body)
 	}
 	// 多路径按命令行顺序，不是索引里的顺序。
@@ -520,7 +554,7 @@ func TestReadReportsUncommittedChange(t *testing.T) {
 	f.write("b.go", "package b\n")
 	head := f.commit("init")
 	aDigest := f.blobDigest("a.go")
-	f.writeIndex(head, defaultCov(), entry("a.go", aDigest, "F: 入口")+"\n"+entry("b.go", f.blobDigest("b.go"), "F: 另一个"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", aDigest, "F: 入口")+"\n"+entryBlock("b.go", f.blobDigest("b.go"), "F: 另一个"))
 
 	// 只改工作区、不提交：覆盖谓词仍为真，只有 L1′ 看得见。
 	f.write("b.go", "package b\n\nfunc B() {}\n")
@@ -546,7 +580,7 @@ func TestReadPreflightRejectsUnknownPathBeforeAnyOutput(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("read", "a.go", "nope/missing.go")
 	if code != exitUnknown {
@@ -576,7 +610,7 @@ func TestReadUnverifiableAfterAmendAndGC(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	old := f.commit("init")
-	f.writeIndex(old, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(old, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	// amend 是日常操作（不是浅克隆那种少数情况）：旧提交不再被任何 ref 引用。
 	f.git("commit", "--quiet", "--amend", "-m", "改个提交信息")
@@ -598,7 +632,7 @@ func TestVerifyClean(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("verify")
 	if code != exitOK {
@@ -613,7 +647,7 @@ func TestVerifyBlocksWhenIndexBehindHead(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	f.write("a.go", "package main\n\nfunc main() {}\n")
 	f.commit("改 a.go")
@@ -655,7 +689,7 @@ func TestVerifyNoDeadlockAfterStagingChanges(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	// 最普通的路径：改代码 → git add（pre-commit 触发时的真实状态）。
 	f.write("a.go", "package main\n\nfunc main() {}\n")
@@ -682,7 +716,7 @@ func TestStatusWorktreeReportsUntrackedAsMissing(t *testing.T) {
 	f := newFixture(t)
 	f.write("a.go", "package main\n")
 	head := f.commit("init")
-	f.writeIndex(head, defaultCov(), entry("a.go", f.blobDigest("a.go"), "F: 入口"))
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	f.write("new.go", "package main\n")
 

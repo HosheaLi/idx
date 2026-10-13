@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/HosheaLi/idx/internal/indexfile"
 	"github.com/HosheaLi/idx/internal/source"
@@ -16,27 +17,25 @@ import (
 // errEmptyCoverage 是"覆盖集合为空"这条**无法判定**（PRD §8：不写空索引）。
 var errEmptyCoverage = errors.New("覆盖集合为空：不写空索引（PRD §8）")
 
-// runBuild 实现 `idx build` —— 全量重建索引的**最小写入路径**（TESTING §5.1 的 M1.5）。
+// runBuild 实现 `idx build` —— **全量重建**索引。
 //
-// 它写的是**骨架条目**：`## <path> <12hex>`，没有 F/R/A/S（决策 D10）。
-// §4.2 把 F/R/A/S 归给 M2，但没有条目就没有基线：`status` 会把每个文件都报成
-// MISSING、`read` 只能给占位块，"全链路可用"就落空了。骨架恰好是"写 INDEX.md
-// 的最小路径"，也正是 `dir` 的 src_id 存在的前提。
+// M1.5 的 build 只写骨架条目（决策 D10）；M2 起它写**完整条目**（D21），
+// 与 `sync` 共用同一条生成流水线。降级路径的差别只有一处：
+// **build 丢弃全部旧条目**——没有旧 `F` 输入、没有旧 `S` 保留（D37）。
+//
+// 因此 build 与 `sync --all` 不是同一条路径：
+//
+//	build        丢弃旧条目；不需要已有 INDEX.md；`F` 从头生成
+//	sync --all   保留旧条目；必须已有 INDEX.md；`F` 是**固定预算重写**（§7.2）
 func runBuild(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("build", stderr)
 	repo := fs.String("repo", "", "项目路径（默认当前目录）")
-	rev := fs.String("rev", "", "要索引的提交（M1.5 未实现）")
+	rev := fs.String("rev", "", "要索引的提交（默认当前状态）")
 	if err := fs.Parse(args); err != nil {
 		return exitUnknown
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "build 不接受位置参数: %s\n", strings.Join(fs.Args(), " "))
-		return exitUnknown
-	}
-	// `build --rev` 的语义**还没有定义**（ARCHITECTURE §10.5 G2）——显式拒绝，
-	// 与 `--json` 同一个口径：静默忽略会让调用方以为自己索引了那个提交。
-	if *rev != "" {
-		fmt.Fprintln(stderr, "--rev 在 M1.5 未实现：语义尚未定义（ARCHITECTURE §10.5 G2）")
 		return exitUnknown
 	}
 
@@ -46,39 +45,59 @@ func runBuild(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitUnknown
 	}
+	// `--rev` 的语义在 M2 定义（ARCHITECTURE §10.5 的 G2，见冻结文档 D30）：
+	// 目标状态必须是**本副本上可读的提交**；dir 没有 revision 概念。
+	if *rev != "" {
+		if p.kind != indexfile.KindGit {
+			fmt.Fprintf(stderr, "--rev 在 %s backend 下未实现：%s（ARCHITECTURE §3.0.1 / M3 的 P7）\n",
+				p.kind, revUnsupportedReason(p.kind))
+			return exitUnknown
+		}
+		if _, err := p.targetID(ctx, *rev); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUnknown
+		}
+	}
 
-	res, err := p.buildOnce(ctx)
+	ms, err := newModelState()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
-		if errors.Is(err, errEmptyCoverage) {
+		return exitUnknown
+	}
+	if ms.degraded {
+		// D21：**"从未配置模型"与"模型失败"是两种状态**。前者写骨架索引
+		// （标记里不带 model/prompt，§4.1 早有这个位置）、exit 0；
+		// 后者（配置了但认证/网络/格式失败）exit 3、不写标记。
+		fmt.Fprintln(stderr, "警告："+ms.reason)
+	}
+
+	opts := syncOpts{all: true, rev: *rev}
+	res, err := p.buildOnce(ctx, ms, opts)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		if errors.Is(err, errEmptyCoverage) || errors.Is(err, errBadTarget) {
 			return exitUnknown
 		}
 		return exitGenFail
 	}
+	if len(res.failures) > 0 {
+		return writeFileGenFailed(p, stderr, res)
+	}
 
-	// I5：**写入前重新求值身份**。标记是断言不是日志（§4.1）——一次运行只允许
+	// I5：**写入前重新求值身份**（D34）。标记是断言不是日志——一次运行只允许
 	// 写出一个自洽的快照，所以状态一动就整份重算；再动就放弃，保持旧文件不动。
 	//
 	// "重算一次后就放弃"是有意的：无限重试会把用户的命令挂死，而这条命令在
 	// 一个持续变动的目录里本来就该由用户决定何时重跑。
-	if id, err := p.src.Identify(ctx); err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitUnknown
-	} else if id != res.srcID {
-		res, err = p.buildOnce(ctx)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitGenFail
+	if code, ok := p.recheckBeforeWrite(ctx, stderr, res.srcID, func() (string, error) {
+		next, nerr := p.buildOnce(ctx, ms, opts)
+		if nerr != nil {
+			return "", nerr
 		}
-		id2, err := p.src.Identify(ctx)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitUnknown
-		}
-		if id2 != res.srcID {
-			fmt.Fprintln(stderr, "写入前状态又变了：本次不写索引（诚实陈旧好过静默错误）。请重跑 idx build")
-			return exitGenFail
-		}
+		res = next
+		return next.srcID, nil
+	}); !ok {
+		return code
 	}
 
 	target := filepath.Join(p.root, indexFileName)
@@ -86,25 +105,32 @@ func runBuild(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "写入 %s 失败: %v\n", target, err)
 		return exitGenFail
 	}
+	if err := p.appendStateFiles(res); err != nil {
+		fmt.Fprintf(stderr, "写入状态文件失败: %v\n", err)
+		return exitGenFail
+	}
 
-	fmt.Fprintf(stdout, "已建立索引 %d 个条目 | src_id %s | cov %s | 覆盖集合 %d 个文件 | 排除 %d 个\n",
-		res.entries, res.srcID, p.rules.Fingerprint(), res.covered, res.excluded)
+	mode := "完整条目"
+	if ms.degraded {
+		mode = "骨架条目（无模型）"
+	}
+	fmt.Fprintf(stdout,
+		"已建立索引（%s）：%d 个条目 | src_id %s | cov %s | 覆盖集合 %d 个文件 | 排除 %d 个 | 丢弃 %d | 模型调用 %d（缓存命中 %d）\n",
+		mode, res.stats.added, res.srcID, p.rules.Fingerprint(), res.covered, res.excluded,
+		len(res.vetoes), res.calls, res.hits)
 	return exitOK
-}
-
-// buildResult 是一次 build 求值的结果。
-type buildResult struct {
-	doc      string // 完整的 INDEX.md 文本
-	srcID    string // 要写进标记的 src_id
-	entries  int
-	covered  int
-	excluded int
 }
 
 // buildOnce 求值一次并组出完整文档。它**不写任何东西**——写入由调用方在
 // I5 复核之后做，这样"求值"与"落盘"之间只有一个复核点。
-func (p *project) buildOnce(ctx context.Context) (*buildResult, error) {
-	s, err := p.snapshotCoverage(ctx)
+//
+// 与 syncOnce 的唯一结构差别：它把**每个**覆盖文件都当成新文件（旧条目一律丢弃）。
+func (p *project) buildOnce(ctx context.Context, ms *modelState, opts syncOpts) (*indexResult, error) {
+	target, err := p.targetID(ctx, opts.rev)
+	if err != nil {
+		return nil, err
+	}
+	s, err := p.snapshotCoverageAt(ctx, revOrCurrent(opts.rev))
 	if err != nil {
 		return nil, err
 	}
@@ -112,44 +138,41 @@ func (p *project) buildOnce(ctx context.Context) (*buildResult, error) {
 		return nil, errEmptyCoverage
 	}
 
-	// 身份：git 是 commit sha（源的函数）；dir 是覆盖集合的清单 sha256（I7′）。
-	id, err := p.src.Identify(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	entries := make([]indexfile.Entry, 0, len(s.covered))
+	// 全部丢弃：`oldEntries` 传 nil、`deleted` 传 nil（build 不保留任何旧条目，
+	// 也就没有"删掉了哪一条"这回事）。
+	jobs := make([]syncJob, 0, len(s.covered))
 	for _, path := range s.covered {
-		// s.digests 已经是 12 位；条目头里记的就是这个（§3.3）。
-		d := s.digests[path]
-		if d == "" {
-			return nil, fmt.Errorf("%s 没有内容摘要，无法建立基线", path)
-		}
-		e, err := indexfile.NewEntry(path, d)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, e)
+		jobs = append(jobs, syncJob{path: path, status: 'A', force: true})
 	}
 
-	// 标记里**不含 model/prompt**：这份索引不是模型生成的（§4.1，M1.5 没有模型层）。
-	m := indexfile.Marker{
-		Version: indexfile.MarkerVersion,
-		SrcKind: p.kind,
-		SrcID:   id,
-		Cov:     p.rules.Fingerprint(),
-	}
-	doc, err := indexfile.FormatDoc(m, entries)
-	if err != nil {
-		return nil, err
-	}
-	return &buildResult{
-		doc:      doc,
-		srcID:    id,
-		entries:  len(entries),
+	b := &bodyBuilder{ms: ms, now: time.Now()}
+	entries, stats, failures := p.assembleSync(ctx, b, s, target, opts, jobs, nil, nil)
+
+	res := &indexResult{
+		srcID:    target,
 		covered:  len(s.covered),
 		excluded: excludedTotal(s.excluded),
-	}, nil
+		stats:    stats,
+		vetoes:   b.vet,
+		retired:  b.tomb,
+		calls:    b.calls,
+		hits:     b.hits,
+	}
+	if len(failures) > 0 {
+		res.failures = failures
+		return res, nil
+	}
+	for _, e := range entries {
+		if bodyHasText(indexfile.ParseBody(e)) {
+			res.hasText = true
+			break
+		}
+	}
+	res.doc, err = p.formatIndex(res, entries, ms)
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // writeFileAtomic 原子替换一个文件：同目录 tmp → fsync → rename。

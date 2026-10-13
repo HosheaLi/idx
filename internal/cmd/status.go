@@ -1,12 +1,9 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/HosheaLi/idx/internal/coverage"
@@ -22,7 +19,7 @@ import (
 func runStatus(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("status", stderr)
 	repo := fs.String("repo", "", "项目路径（默认当前目录）")
-	asJSON := fs.Bool("json", false, "以 JSON 输出（M1 未实现）")
+	asJSON := fs.Bool("json", false, "以 JSON 输出（schema 见 docs/plan/M2-接口冻结.md §8）")
 	why := fs.Bool("why", false, "输出闸门丢弃明细与 DIGEST_MISSING 计数")
 	showExcluded := fs.Bool("excluded", false, "输出排除明细（每条规则报出自己的命中清单）")
 	worktree := fs.Bool("worktree", false, "额外比对工作区（L2，可能慢）")
@@ -33,16 +30,14 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "status 不接受位置参数: %s\n", strings.Join(fs.Args(), " "))
 		return exitUnknown
 	}
-	// --json 的 schema 还没定义（ARCHITECTURE §10.5 G1）。显式拒绝好过静默忽略：
-	// 静默忽略会让调用方以为自己在解析 JSON。
-	if *asJSON {
-		fmt.Fprintln(stderr, "--json 在 M1 未实现：schema 尚未定义（ARCHITECTURE §10.5 G1）")
-		return exitUnknown
-	}
 
 	ctx := context.Background()
 	p, err := openProject(ctx, *repo)
 	if err != nil {
+		// 装配失败（读不了 INDEX.md、规则解析失败…）：机器也要能处理，不能只留一行中文。
+		if *asJSON {
+			return emitStatusFailure(stdout, stderr, p, "", err.Error(), exitUnknown)
+		}
 		fmt.Fprintln(stderr, err)
 		return exitUnknown
 	}
@@ -50,21 +45,40 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	// ── 前置门（§9.2）──────────────────────────────────────────────
 	// 四种"无法判定"里，cov 变更与 model 变更这两种有头行模板（§1.1）要走 stdout；
 	// 其余走 stderr（D3：stdout 非空 ⟹ 第一行必然匹配 ^(CLEAN|STALE|UNVERIFIABLE|OVERDUE)）。
+	// --json 下这五种都不走文本通道：stdout 只有 JSON、原因进 error 字段（J5/J6）。
 	switch p.verdict.Breach {
 	case drift.BreachNone:
 	case drift.BreachNotIndexed:
+		if *asJSON {
+			return emitStatusFailure(stdout, stderr, p, "未建立索引", p.verdict.Stderr, exitNoIndex)
+		}
 		fmt.Fprintln(stderr, p.verdict.Stderr)
 		return exitNoIndex // PRD §8：status 在未建立索引时是 exit 3，不是 2
 	case drift.BreachOverdue, drift.BreachUnverifiable:
+		if *asJSON {
+			return emitStatusFailure(stdout, stderr, p, string(p.verdict.Status), p.verdict.Line, exitUnknown)
+		}
 		fmt.Fprintln(stdout, p.verdict.Line)
 		return exitUnknown
 	default:
+		name := "标记损坏"
+		if p.verdict.Breach == drift.BreachBackendMismatch {
+			name = "backend 不符"
+		}
+		if *asJSON {
+			return emitStatusFailure(stdout, stderr, p, name, p.verdict.Stderr, exitUnknown)
+		}
 		fmt.Fprintln(stderr, p.verdict.Stderr)
 		return exitUnknown
 	}
 
-	// L2（--worktree）只对 git 有意义：dir 没有"提交"概念，它的 L1 本来就是
-	// 摘要全量比对（PRD R4 的表格：dir 的 L2 与 L1 等价，决策 D15）。
+	// L2（--worktree）对 git 与 svn 都有意义，**只对 dir 没有**：dir 没有"提交"概念，
+	// 它的 L1 本来就是摘要全量比对（PRD R4 的表格：dir 的 L2 与 L1 等价，D15）。
+	//
+	// ⚠️ svn 的 L1 是**快照**语义：`Files(Current)` 对本地改动过的文件读的是仓库里的
+	// **pristine（base revision）内容**，与被改过的文件从仓库读 pristine 是同一个理由
+	// ——`Files` 描述的是那个修订的快照，不是工作区。所以未提交的改动**只有 L2 看得见**，
+	// 而"两个谓词不能混用"这条纪律在 svn 上与 git 完全同构。
 	l2 := *worktree && p.kind != indexfile.KindDir
 
 	// --worktree（L2）只求覆盖集合，**不做**提交级的 Identify/diff：
@@ -99,43 +113,279 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		rep = drift.Classify(p.baseInput(s))
 	}
 
-	printStatus(stdout, rep, s.excluded, p.gateRejected())
-	if *why {
-		printWhy(stdout, rep, p.gateRejected())
-	}
-	if *showExcluded {
-		printExcluded(stdout, s.excluded)
+	// 状态文件一次读入，供尾部计数、--why 与 --json 共用（读失败不是"0 条"，
+	// 见 readIndexState；J2：两次读取各算一遍必然漂移）。
+	st := p.readIndexState()
+
+	if *asJSON {
+		// 状态文件存在但读不出来：计数不可信。schema 里没有"计数未知"的表示法
+		// （§8.2 的 gate 是整数），所以整份响应用失败信封 + data:null。
+		// PRD §8：绝不把"无法判定"当成"没问题"。
+		if err := stateReadError(st); err != nil {
+			return emitStatusFailure(stdout, stderr, p, "", err.Error(), statusExit(rep))
+		}
+		data := statusDataFor(statusName(rep), p.marker, p.kind, rep, s.excluded, st)
+		if werr := writeStatusJSON(stdout, &data, nil); werr != nil {
+			fmt.Fprintln(stderr, werr)
+			return exitUnknown
+		}
+	} else {
+		// 状态文件读不出来时 GATE 那一格写 `?` 而不是 0（PRD §8 点名的失败模式：
+		// 把"无法判定"当成"没问题"），并在 stderr 说明原因。
+		printStatus(stdout, rep, s.excluded, gateCountText(st))
+		if st.rejectedErr != nil {
+			fmt.Fprintf(stderr, "状态文件读取失败，GATE 计数不可信: %v\n", st.rejectedErr)
+		}
+		if st.retiredErr != nil {
+			// retired 坏了不影响 GATE 那一格：它的计数来自另一个文件。
+			fmt.Fprintf(stderr, "状态文件读取失败: %v\n", st.retiredErr)
+		}
+		// J3：--json 与 --why/--excluded 同时给时忽略后两者（JSON 里本来就含全部明细）。
+		if *why {
+			printWhy(stdout, rep, st)
+		}
+		if *showExcluded {
+			printExcluded(stdout, s.excluded)
+		}
 	}
 
-	// 六种状态里只有 STALE 是"索引过期"。MISSING/ORPHAN/EXCLUDED 是正常状态（§9.2），
-	// 把它们映射成 exit 1 会让"未跟踪新文件"这种永久 MISSING 永久变红（D2）。
+	return statusExit(rep)
+}
+
+// statusExit 把漂移结果映射成 exit code（两种输出模式共用同一条判据）。
+//
+// 六种状态里只有 STALE 是"索引过期"。MISSING/ORPHAN/EXCLUDED 是正常状态（§9.2），
+// 把它们映射成 exit 1 会让"未跟踪新文件"这种永久 MISSING 永久变红（D2）。
+func statusExit(rep drift.Report) int {
 	if rep.Drifted() {
 		return exitDrift
 	}
 	return exitOK
 }
 
+// statusName 是 §8.2 里 status 字段的取值（BreachNone 的两种）。
+func statusName(rep drift.Report) string {
+	if rep.Drifted() {
+		return string(drift.Stale)
+	}
+	return string(drift.Clean)
+}
+
+// gateCountText 渲染 GATE 那一格的计数：读不出来写 `?`，绝不写 0（PRD §8）。
+func gateCountText(st indexState) string {
+	if st.rejectedErr != nil {
+		return "?"
+	}
+	// 不用 strconv：本包有一个同名包级函数（repos_test.go），
+	// 那条声明会让任何文件 import "strconv" 时整包编译失败。
+	return fmt.Sprintf("%d", len(st.rejected))
+}
+
+// stateReadError 把两个状态文件的读取失败合成一个错误（nil = 都能读）。
+//
+// 错误原文里已经含文件路径与坏在哪一列/哪一行（indexfile 的错误语义），
+// 这里只负责"哪个文件先报"：rejected 在前（它的计数出现在六行报告里）。
+func stateReadError(st indexState) error {
+	switch {
+	case st.rejectedErr != nil && st.retiredErr != nil:
+		return fmt.Errorf("%v；另有 %v", st.rejectedErr, st.retiredErr)
+	case st.rejectedErr != nil:
+		return st.rejectedErr
+	case st.retiredErr != nil:
+		return st.retiredErr
+	}
+	return nil
+}
+
+// emitStatusFailure 是 J5：前置门不过（或命令级失败）时也必须产出 JSON。
+//
+// stdout 只有 JSON（J6）；JSON 模式下 **stderr 也保持干净**——原因在 error 字段里，
+// 机器与人都能读同一份。status 为空串 = 连状态名都定不出来（装配失败）。
+func emitStatusFailure(stdout, stderr io.Writer, p *project, status, human string, code int) int {
+	var data *statusData
+	if status != "" {
+		// §8.2 的 status 枚举列了这些失败状态名，所以此时 data 必须存在：
+		// 集合类字段全空（前置门不过就不进入集合运算，与文本模式一致），
+		// 标记原值有就给（机器据此知道"哪份索引过期/损坏了"）。
+		var m indexfile.Marker
+		var kind indexfile.Kind
+		if p != nil {
+			m, kind = p.marker, p.kind
+		}
+		d := statusDataFor(status, m, kind, drift.Report{}, coverage.Excluded{}, indexState{})
+		data = &d
+	}
+	msg := human
+	if err := writeStatusJSON(stdout, data, &msg); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUnknown
+	}
+	return code
+}
+
 // printStatus 打六行报告。六行**恒打印**，空状态的路径段写 `-`：
 // E2E 要逐行断言，行数随状态变化会让断言依赖上下文（接口冻结 §4.2）。
-func printStatus(w io.Writer, rep drift.Report, excluded coverage.Excluded, rejected int) {
+//
+// rejected 是**渲染好的**计数文本：正常是数字，状态文件读不出来时是 `?`
+// ——"无法判定"必须与"确实 0 条"在输出上当场分得开（PRD §8）。
+func printStatus(w io.Writer, rep drift.Report, excluded coverage.Excluded, rejected string) {
 	fmt.Fprintf(w, "STALE        漂移 %d 个       %s\n", len(rep.Stale), pathList(rep.Stale))
 	fmt.Fprintf(w, "MISSING      缺条目 %d 个     %s\n", len(rep.Missing), pathList(rep.Missing))
 	fmt.Fprintf(w, "ORPHAN       幽灵条目 %d 个   %s\n", len(rep.Orphan), orphanList(rep.Orphan))
 	// UNVERIFIABLE 走前置门短路（上面已返回），能走到这里就一定是可重算的。
 	fmt.Fprintf(w, "UNVERIFIABLE 无法判定        %s\n", dash())
-	fmt.Fprintf(w, "GATE         丢弃 %d 条       %s\n", rejected, "闸门丢弃明细，`idx status --why`")
+	fmt.Fprintf(w, "GATE         丢弃 %s 条       %s\n", rejected, "闸门丢弃明细，`idx status --why`")
 	fmt.Fprintf(w, "EXCLUDED     排除 %d 个      %s\n", excludedTotal(excluded), excludedSummary(excluded))
 }
 
-// printWhy 是 `--why` 的明细：基线缺失/非法的条目必须单独计数，
-// 否则"文件内容真改了却报 stale=0"这种静默漏报无法被发现（§3.3）。
-func printWhy(w io.Writer, rep drift.Report, rejected int) {
-	fmt.Fprintf(w, "DIGEST_MISSING %d 个  %s\n", len(rep.DigestMissing), pathList(rep.DigestMissing))
-	if rejected == 0 {
-		fmt.Fprintln(w, "GATE 丢弃 0 条（M1 无闸门；M2 起记录到 <状态目录>/rejected.tsv）")
-		return
+// indexState 是 `--why` 需要的一次性读入结果：两个状态文件 + 索引条目。
+//
+// 状态文件读失败时保留 error，而不是当成空：`len(nil) == 0` 是"读不出来"，
+// 与"确实 0 条"不是一回事——§6 的丢弃记录是 I3（无静默丢失）的证据，
+// 少一条都不能静默（旧实现在这里按行数，遇到被改坏的文件会静默少数）。
+type indexState struct {
+	rejected    []indexfile.Rejected
+	rejectedErr error
+	retired     []indexfile.Retired
+	retiredErr  error
+	entries     []indexfile.Entry
+}
+
+// readIndexState 读两个状态文件（状态目录见 §2.1：git 是 `<git-dir>/idx`，dir 是 `<root>/.idx`）。
+func (p *project) readIndexState() indexState {
+	rejected, rerr := indexfile.ReadRejected(p.stateDir())
+	retired, terr := indexfile.ReadRetired(p.stateDir())
+	return indexState{
+		rejected:    rejected,
+		rejectedErr: rerr,
+		retired:     retired,
+		retiredErr:  terr,
+		entries:     p.doc.Entries,
 	}
-	fmt.Fprintf(w, "GATE 丢弃 %d 条（明细见 <状态目录>/rejected.tsv）\n", rejected)
+}
+
+// printWhy 是 `--why` 的明细（**顺序固定**，E2E 逐行断言）：
+//
+//	1 DIGEST_MISSING …        基线缺失/非法的条目（§3.3，"内容真改了却报 stale=0"就在这里）
+//	2 GATE 丢弃 N 条  ├ G1 …  rejected.tsv 按闸门列分四桶（§6 + D23/D28）
+//	3 RETIRED 待裁决 N 条 …   §7.3 的待裁决队列 = retired.tsv（D27）
+//	4 F! 截断 N 条 …          §4.2 的降级职责，`status` 计数它
+//	5 S? 推断 N 条 …          §4.2 的"模型推断、必须自己核实"，`status` 计数它
+//	6 INTEGRITY …             F 类记录 = 上一次有文件整体生成失败（D28），**仅 N>0 时**打
+//
+// 状态文件读不出来时，第 2/3 行换成一行错误提示：计数不可信这件事必须可见。
+func printWhy(w io.Writer, rep drift.Report, st indexState) {
+	fmt.Fprintf(w, "DIGEST_MISSING %d 个  %s\n", len(rep.DigestMissing), pathList(rep.DigestMissing))
+
+	if st.rejectedErr != nil {
+		fmt.Fprintf(w, "GATE 读取 rejected.tsv 失败: %v\n", st.rejectedErr)
+	} else {
+		g1, g2, g3, other := classifyGates(st.rejected)
+		fmt.Fprintf(w, "GATE 丢弃 %d 条  ├ G1 %d  ├ G2 %d  ├ G3 %d  └ 其他 %d\n",
+			len(st.rejected), g1, g2, g3, other)
+	}
+
+	if st.retiredErr != nil {
+		fmt.Fprintf(w, "RETIRED 读取 retired.tsv 失败: %v\n", st.retiredErr)
+	} else {
+		fmt.Fprintf(w, "RETIRED 待裁决 %d 条  %s\n", len(st.retired), pathList(retiredPaths(st.retired)))
+	}
+
+	truncated, uncertain, uncertainPaths := bodyCounts(st.entries)
+	fmt.Fprintf(w, "F! 截断 %d 条  %s\n", len(truncated), pathList(truncated))
+	fmt.Fprintf(w, "S? 推断 %d 条  %s\n", uncertain, pathList(uncertainPaths))
+
+	// F 类记录意味着那次运行"有文件整体生成失败 → 不写标记"（D28）：索引看起来完好，
+	// 但覆盖集合里少了文件。它出现就说明上一次运行失败过，必须单独警告。
+	// 读不出来时条数未知——宁可不打这一行，也不打一个假数字。
+	if st.rejectedErr == nil {
+		if n := countFileFailures(st.rejected); n > 0 {
+			fmt.Fprintf(w, "INTEGRITY 有整文件生成失败记录 %d 条（这些文件没有条目，索引不完整）\n", n)
+		}
+	}
+}
+
+// classifyGates 把 rejected.tsv 的闸门列按前缀分成四桶（§6 + D23/D28）：
+// `G1`/`G2`/`G3` 各自一桶，其余（`S3:长度` `S4:条数` `BINARY` `NONUTF8` `READ` `CACHE`
+// `F3:非中文` `F:格式`）全部并入"其他"——原文与明细留在文件里，这一行只给归因。
+func classifyGates(rs []indexfile.Rejected) (g1, g2, g3, other int) {
+	for _, r := range rs {
+		switch {
+		case strings.HasPrefix(r.Gate, "G1"):
+			g1++
+		case strings.HasPrefix(r.Gate, "G2"):
+			g2++
+		case strings.HasPrefix(r.Gate, "G3"):
+			g3++
+		default:
+			other++
+		}
+	}
+	return g1, g2, g3, other
+}
+
+// countFileFailures 数 F 类记录（D28：整文件生成失败、阻塞写标记）。
+// 判据是闸门列以 "F" 开头：D28 点名的两类正是 `F3:非中文` 与 `F:格式`。
+func countFileFailures(rs []indexfile.Rejected) int {
+	n := 0
+	for _, r := range rs {
+		if strings.HasPrefix(r.Gate, "F") {
+			n++
+		}
+	}
+	return n
+}
+
+// retiredPaths 取退役记录的路径（按文件顺序**去重**）：N 是"待裁决的记录数"，
+// 路径段回答"涉及哪些文件"——同一个文件退役多条只该列一次。
+func retiredPaths(rs []indexfile.Retired) []string {
+	seen := make(map[string]bool, len(rs))
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		if seen[r.Path] {
+			continue
+		}
+		seen[r.Path] = true
+		out = append(out, r.Path)
+	}
+	return out
+}
+
+// bodyCounts 统计 INDEX.md 里 §4.2 的两个降级标记：
+//
+//   - `F!` 截断：按**条目**计（F 是每文件一个），路径按 INDEX.md 顺序去重；
+//   - `S?` 推断：按**条**计（`Body.S` 里 `Uncertain` 为真的行数）。
+//     口径选择：S 的最小单位是"一条约束"，`rejected.tsv` 也是按条记；
+//     若按条目计，"一个文件有两条推断约束"只算 1，会低估用户必须自己核实的工作量。
+//     路径段列的是这些条**出现在哪些条目里**（按条目去重），因此 N 与路径数可以不等。
+//
+// 统计的是 INDEX.md 的**全部**条目（含 ORPHAN）：`status` 描述的是索引现在的样子，
+// 幽灵条目里的截断/推断标记同样需要用户看见。
+func bodyCounts(entries []indexfile.Entry) (truncated []string, uncertain int, uncertainPaths []string) {
+	seenTrunc := make(map[string]bool, len(entries))
+	seenPath := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		body := indexfile.ParseBody(e)
+		if body.FTruncated && !seenTrunc[e.Path] {
+			seenTrunc[e.Path] = true
+			truncated = append(truncated, e.Path)
+		}
+		n := 0
+		for _, s := range body.S {
+			if s.Uncertain {
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		uncertain += n
+		if !seenPath[e.Path] {
+			seenPath[e.Path] = true
+			uncertainPaths = append(uncertainPaths, e.Path)
+		}
+	}
+	return truncated, uncertain, uncertainPaths
 }
 
 // printExcluded 是 `--excluded` 的明细（§9.1.2）：用户是唯一能判断
@@ -169,25 +419,6 @@ func excludedSummary(e coverage.Excluded) string {
 	}
 	return fmt.Sprintf("├ 超过体积上限 %d 个  ├ 压缩产物 %d 个  └ 路径排除 %d 个",
 		len(e.OverSize), len(e.Minified), len(e.PathExcluded))
-}
-
-// gateRejected 数 rejected.tsv 的行数。M1 没有闸门，所以它恒为 0 或不存在；
-// 保留读取是为了让 M2 的写入立刻可见，而不是等到那时才发现"没人读它"。
-func (p *project) gateRejected() int {
-	f, err := os.Open(filepath.Join(p.stateDir(), "rejected.tsv"))
-	if err != nil {
-		return 0
-	}
-	defer f.Close()
-
-	n := 0
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if strings.TrimSpace(sc.Text()) != "" {
-			n++
-		}
-	}
-	return n
 }
 
 // maxListedPaths 是每行最多列出的路径数：超出的用 `, ...` 收尾，

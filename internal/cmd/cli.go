@@ -51,6 +51,14 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return runVerify(args[1:], stdout, stderr)
 	case "build":
 		return runBuild(args[1:], stdout, stderr)
+	case "sync":
+		return runSync(args[1:], stdout, stderr)
+	case "init":
+		return runInit(args[1:], stdout, stderr)
+	case "repos":
+		return runRepos(args[1:], stdout, stderr)
+	case "cache":
+		return runCache(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -76,10 +84,16 @@ func usage(w io.Writer) {
   idx status  [--repo P] [--why] [--excluded] [--worktree]   漂移报告（零模型、零网络）
   idx read    [--repo P] <path>...                           读条目：新鲜度先于内容
   idx verify  [--repo P] [--quiet]                           门禁语义：有漂移 exit 1
-  idx build   [--repo P]                                     全量重建（写骨架条目，不调模型）
+  idx sync    [--repo P] [--all] [--rev R]                   增量：只处理漂移文件
+  idx build   [--repo P] [--rev R]                           全量重建
+  idx init    [--repo P] [--hook] [--hook=off]               接入：写 .idx.toml + 装提交门禁
+  idx repos                                                  多仓库总览（零模型、零网络）
+  idx cache   gc | stat                                      内容寻址缓存：清理与统计
 
 exit code：0 正常 / 1 有漂移或校验失败 / 2 无法判定 / 3 未建立索引或生成失败
 
-数据源：git（需要 git ≥ 2.30）与 dir（无版本控制，零外部依赖）。
-生成层（sync / 模型）属 M2；钩子与 idx init 在此之后。`)
+数据源：git（需要 git ≥ 2.30）、svn（需要 svn ≥ 1.7）与 dir（无版本控制，零外部依赖）。
+sync / build 生成 F/R/A/S 需要模型（~/.config/idx/config.toml 的 [model] 段）；
+未配置模型时 build 写骨架条目（只有路径与摘要），sync 只更新摘要与标记。
+idx verify --deep 逐条检查不变量：只机械断言 I1/I2/I3，其余六条是运行间性质、恒报 UNVERIFIABLE（不谎报通过）。`)
 }

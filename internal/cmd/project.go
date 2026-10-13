@@ -13,6 +13,7 @@ import (
 	"github.com/HosheaLi/idx/internal/source"
 	"github.com/HosheaLi/idx/internal/source/dirsrc"
 	"github.com/HosheaLi/idx/internal/source/gitrepo"
+	"github.com/HosheaLi/idx/internal/source/svnsrc"
 )
 
 // project 是一次命令运行的全部装配结果。
@@ -82,13 +83,21 @@ func openProject(ctx context.Context, repoFlag string) (*project, error) {
 		case indexfile.KindGit:
 			return nil, fmt.Errorf("配置声明 backend = git，但现场探测为 %s：不静默按现场 backend 重读（§3.0.1）", p.kind)
 		default:
-			return nil, fmt.Errorf("backend %s 尚未实现（当前支持 git 与 dir；svn 排 M3）", decl)
+			// svn 与 git 一样"声明的 backend 盖不住现场"：两者的 src_id 语义不同，
+			// 混用会给出错误结论。现场探测说是什么就用什么（§3.0.1）。
+			return nil, fmt.Errorf("配置声明 backend = %s，但现场探测为 %s：不静默按配置 backend 重读（§3.0.1）", decl, p.kind)
 		}
 	}
 
 	switch p.kind {
 	case indexfile.KindGit:
 		p.src = p.git
+	case indexfile.KindSVN:
+		sr, serr := svnsrc.Open(ctx, p.root)
+		if serr != nil {
+			return nil, serr
+		}
+		p.src = sr
 	case indexfile.KindDir:
 		// 覆盖规则以判定函数注入：dirsrc 不能 import coverage（coverage 已 import
 		// source，反向依赖就是循环），而规则只能有一份（决策 D12）。
@@ -118,6 +127,8 @@ func openProject(ctx context.Context, repoFlag string) (*project, error) {
 			}
 			p.verifiable = ok
 		default:
+			// svn 与 dir 的 src_id 都在本副本上**直接可求值**（修订号 / 清单哈希），
+			// 没有"对象是否还在本副本"这个问题——那正是 git 特有的失败模式（§3.7）。
 			p.verifiable = true
 		}
 	}
@@ -217,6 +228,21 @@ func (p *project) snapshot(ctx context.Context) (*snapshot, error) {
 			return nil, err
 		}
 		s.changed = changed
+	case indexfile.KindSVN:
+		// svn：当前状态 = 工作副本的修订（`svnversion` 的最大值）。
+		//
+		// ⚠️ `changed` **留空**，这不是遗漏：svnsrc 的 `Files(Current)` 对本地改动过的
+		// 文件读的是仓库里的 **pristine（base revision）内容**——所以"提交之间变了什么"
+		// 已经在摘要比对里现形（基线与 pristine 摘要不同 → STALE），不需要再跑一次
+		// `svn diff --summarize`。未提交的改动**不由 L1 负责**，它在 `--worktree`（L2）里。
+		//
+		// 换句话说：svn 的 L1 是**快照**语义（与 git 同构），不是 dir 那种"工作区摘要比对"。
+		// 把这两者接反就是把工作区谓词接到 L1 上，而门禁一旦接上它就是 §3.4 的死锁。
+		head, herr := p.src.Identify(ctx)
+		if herr != nil {
+			return nil, herr
+		}
+		s.head = head
 	default:
 		// dir：当前状态 = 覆盖集合的清单哈希，**从这一次已经枚举过的结果算**
 		// （决策 D13：再走一遍工作区会让热路径翻倍，300ms 门槛当场不可达）。
@@ -235,6 +261,14 @@ func (p *project) snapshot(ctx context.Context) (*snapshot, error) {
 // 每次都要重算 sha256（没有缓存）→ 冷路径永远跑，热路径门槛不可达。
 // 这里走的是自建 stat 缓存的那条遍历（§3.2）。
 func (p *project) snapshotCoverage(ctx context.Context) (*snapshot, error) {
+	return p.snapshotCoverageAt(ctx, source.Current)
+}
+
+// snapshotCoverageAt 是 snapshotCoverage 的 rev 版本（`sync --rev R` / `build --rev R`）。
+//
+// git 下 rev 决定"在哪个提交上枚举"：`Files(rev)` 的摘要就是那个提交的内容摘要，
+// 而条目头记的基线必须是**目标状态**的（§3.3）。dir 忽略 rev（D15）。
+func (p *project) snapshotCoverageAt(ctx context.Context, rev string) (*snapshot, error) {
 	if p.kind == indexfile.KindDir {
 		w, err := p.cachedWalk()
 		if err != nil {
@@ -243,7 +277,7 @@ func (p *project) snapshotCoverage(ctx context.Context) (*snapshot, error) {
 		return w.snapshot(), nil
 	}
 
-	files, err := p.src.Files(ctx, source.Current)
+	files, err := p.src.Files(ctx, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -269,8 +303,13 @@ func (p *project) snapshotCoverage(ctx context.Context) (*snapshot, error) {
 // §1.1 的头行模板是在只有 git 时写的；在无版本控制的目录里打 `未覆盖 HEAD`
 // 是个**错的标签**——读者会去找一个不存在的 HEAD。模板结构不变，只换这个词。
 func (p *project) stateWord() string {
-	if p.kind == indexfile.KindDir {
+	switch p.kind {
+	case indexfile.KindDir:
 		return "当前清单"
+	case indexfile.KindSVN:
+		// svn 没有 git 那种"HEAD"（仓库最新）与工作副本之分：索引断言的是
+		// **工作副本的修订**。打 `未覆盖 HEAD` 会把读者指向一个不存在的概念。
+		return "工作副本"
 	}
 	return "HEAD"
 }

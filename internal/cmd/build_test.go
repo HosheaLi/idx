@@ -121,7 +121,9 @@ func TestDirBuildStatusReadLoop(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("build exit = %d，期望 0\nstdout:%s\nstderr:%s", code, out, errb)
 	}
-	if !strings.HasPrefix(out, "已建立索引 2 个条目 | src_id ") {
+	// M2 起 build 的摘要带模式前缀（完整条目 / 骨架条目）——它必须**可见**：
+	// 降级到骨架是"标记里不带 model/prompt"的合法状态（§4.1），但用户得看得见。
+	if !strings.HasPrefix(out, "已建立索引（骨架条目（无模型））：2 个条目 | src_id ") {
 		t.Errorf("build 应报出条目数，实际 %q", out)
 	}
 	if !strings.Contains(out, "cov "+defaultCov()) {
@@ -321,8 +323,10 @@ func TestDirBuildRevFlagRejected(t *testing.T) {
 	if out != "" {
 		t.Errorf("stdout 应为空，实际 %q", out)
 	}
-	if !strings.Contains(errb, "G2") {
-		t.Errorf("应指向未定义的规格缺口 G2，实际 %q", errb)
+	// G2 已在 M2 定义（D30）：`--rev` 在 dir 下被拒的理由不再是"语义未定义"，
+	// 而是"这个 backend 没有 revision 概念"（§3.0.1 / D15）。
+	if !strings.Contains(errb, "revision") {
+		t.Errorf("应说明 dir 没有 revision 概念，实际 %q", errb)
 	}
 	if _, err := os.Stat(filepath.Join(f.root, indexFileName)); err == nil {
 		t.Error("被拒绝的 build 不该写出 INDEX.md")

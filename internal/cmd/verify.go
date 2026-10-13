@@ -4,8 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/HosheaLi/idx/internal/drift"
+	"github.com/HosheaLi/idx/internal/extract"
+	"github.com/HosheaLi/idx/internal/indexfile"
+	"github.com/HosheaLi/idx/internal/invariant"
 	"github.com/HosheaLi/idx/internal/source"
 )
 
@@ -22,6 +29,7 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("verify", stderr)
 	repo := fs.String("repo", "", "项目路径（默认当前目录）")
 	quiet := fs.Bool("quiet", false, "不输出正文（exit code 不变）")
+	deep := fs.Bool("deep", false, "逐条检查正确性不变量（I1…I9）")
 	if err := fs.Parse(args); err != nil {
 		return exitUnknown
 	}
@@ -56,6 +64,16 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	default:
 		fmt.Fprintln(stderr, p.verdict.Stderr)
 		return exitUnknown
+	}
+
+	// `--deep` 走的是**不变量**这条轴，不是漂移那条轴：
+	//   - 漂移（索引覆盖到 HEAD 了没有）由常规 verify 报（exit 1），它是提交↔提交的谓词；
+	//   - `--deep` 问的是"条目与它记录的那份源状态自不自洽"。
+	// 两条轴的结论对象不同，混进同一个 exit code 就分不出"索引过期"与"条目坏了"；
+	// 而 `--deep` 的 stdout 是固定的逐行清单，塞进漂移提示就没法逐行断言。
+	// 所以 `--deep` **不跑覆盖谓词**；前置门（标记自洽性）照旧先过（上面那个 switch）。
+	if *deep {
+		return runVerifyDeep(ctx, p, stdout, *quiet)
 	}
 
 	// covered 是覆盖集合**在当前状态**上的求值结果，它是谓词本身的一部分：
@@ -95,4 +113,226 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	say("索引未覆盖到 %s（%s → %s）\n", p.stateWord(), p.marker.SrcID, head)
 	fmt.Fprintln(stderr, "运行 idx sync 更新索引，或 idx build 全量重建")
 	return exitDrift
+}
+
+// runVerifyDeep 执行 `idx verify --deep`（G10）：逐条检查 ARCHITECTURE §8 的不变量。
+//
+// # 为什么只有三条能机械断言
+//
+// §8 的表头写着"可机械断言，`idx verify --deep` 逐条检查"，但这句话对
+// I4/I5/I5′/I7′/I8/I9 六条**不成立**：它们描述的是**运行之间**的性质，
+// 证据不在这一份 INDEX.md 里。它们固定报 UNVERIFIABLE（invariant.RuntimeOnly），
+// **绝不报 PASS**——把"无法判定"伪装成"通过"正是 PRD §8 最后一句点名的失败模式。
+//
+// 输出顺序固定 I1→I2→I3→I4→I5→I5′→I7′→I8→I9，末行汇总。
+// `--quiet` 只抑制 stdout，不改 exit code（沿用既有 verify --quiet 语义）。
+//
+// # exit code（G10 的裁决 + 一处必须写明的规格矛盾）
+//
+// G10 写的是"任一 FAIL → 1；否则任一 UNVERIFIABLE → 2；否则 0"。但六条运行间性质
+// 是**恒** UNVERIFIABLE 的，按字面执行的话 `--deep` 在任何仓库上都会 exit 2，
+// "干净仓库 exit 0"这条判据永远不可达（任务的三种情形要求分别得到 0/1/2）。
+// 所以这里把 exit 算术限定在**可机械断言的三条 I1/I2/I3** 上：它们才是"这次到底
+// 判没判得了"的承载者。六条运行间性质照常打印 UNVERIFIABLE（不谎报通过），
+// 但不参与 exit 算术。这条口径已回报 Lead。
+//
+// **`--deep` 不进钩子**：exit 2 在 pre-commit 里是放行，而 --deep 的用途是给 CI
+// 与人看的（G10 说它不在命令面/里程碑里，是 I3 的兑现）。
+func runVerifyDeep(ctx context.Context, p *project, stdout io.Writer, quiet bool) int {
+	// 条目路径 → 正文。重复路径（人手改出来的）取第一个，与 resolveEntries 同口径。
+	entries := make(map[string]indexfile.Body, len(p.doc.Entries))
+	for _, e := range p.doc.Entries {
+		if _, dup := entries[e.Path]; dup {
+			continue
+		}
+		entries[e.Path] = indexfile.ParseBody(e)
+	}
+
+	// 前三条：可机械断言。后六条：运行间性质，固定 UNVERIFIABLE。
+	checked := []invariant.Finding{
+		checkI1(ctx, p, entries),
+		checkI2(entries),
+		checkI3(p),
+	}
+	findings := append(append([]invariant.Finding{}, checked...), invariant.RuntimeOnly()...)
+
+	if !quiet {
+		var pass, fail, unverifiable int
+		for _, f := range findings {
+			fmt.Fprintf(stdout, "%s %s %s\n", f.ID, f.Verdict, f.Detail)
+			switch f.Verdict {
+			case invariant.Pass:
+				pass++
+			case invariant.Fail:
+				fail++
+			default:
+				unverifiable++
+			}
+		}
+		fmt.Fprintf(stdout, "DEEP PASS %d / FAIL %d / UNVERIFIABLE %d\n", pass, fail, unverifiable)
+	}
+
+	return deepExit(checked)
+}
+
+// deepExit 是 `--deep` 的 exit 规则，**只按可机械断言的三条**算（见 runVerifyDeep 的注释）：
+// 任一 FAIL → 1；否则任一 UNVERIFIABLE → 2；否则 0。
+//
+// FAIL 优先于 UNVERIFIABLE：一条"已经错了"比一条"判不了"更具体、更该先报。
+func deepExit(checked []invariant.Finding) int {
+	unverifiable := false
+	for _, f := range checked {
+		switch f.Verdict {
+		case invariant.Fail:
+			return exitDrift
+		case invariant.Unverifiable:
+			unverifiable = true
+		}
+	}
+	if unverifiable {
+		return exitUnknown
+	}
+	return exitOK
+}
+
+// checkI1 逐条目比对 `A` 与从零重算的契约（I1），把多条子结论收成一条。
+//
+// **读的是条目所描述的那个状态（marker.SrcID），不是 HEAD**：
+// I1 问的是"A 是不是那段内容的纯函数"，而"索引落后 HEAD"是 STALE 的职责
+// （常规 verify 报 exit 1）。若按 HEAD 读，任何落后一次提交的仓库都会被误报 I1 FAIL，
+// 而那是完全正常的状态（sync 是显式命令，索引本就允许暂时落后）。
+//
+// 只查**当前覆盖集合内的条目**：集合外的条目是 ORPHAN（§9.2 的正常状态），
+// 它描述的那个文件可能已经不在记录的状态里；把它们算成"判不了"会让 --deep
+// 在健康仓库上恒报 exit 2。跳过的条数写进 Detail——可见，而不是静默跳过。
+func checkI1(ctx context.Context, p *project, entries map[string]indexfile.Body) invariant.Finding {
+	const id = "I1"
+
+	// 覆盖集合用 `Files` + `Evaluate` 现算，**刻意不用 snapshotCoverage**：
+	// 后者在 dir backend 下走 cachedWalk，而 cachedWalk 结尾必然 `statcache.Save()`
+	// 写 `<状态目录>/stat.tsv`。I9 允许写 stat.tsv，但 `--deep` 的口径是
+	// **一个字节都不写**（它是诊断命令，不该有任何副作用）；dir 的 `src.Files`
+	// 本来就是只读的全量遍历——诊断路径上拿一次冷遍历换只读是划算的。
+	files, err := p.src.Files(ctx, source.Current)
+	if err != nil {
+		return invariant.Finding{ID: id, Verdict: invariant.Unverifiable,
+			Detail: fmt.Sprintf("求当前覆盖集合失败，没有可比的条目集合：%v", err)}
+	}
+	coveredList, _ := p.rules.Evaluate(files)
+	covered := make(map[string]struct{}, len(coveredList))
+	for _, c := range coveredList {
+		covered[c] = struct{}{}
+	}
+
+	paths := make([]string, 0, len(entries))
+	for path := range entries {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+
+	var fails, unverifiable []string
+	pass, skipped := 0, 0
+	for _, path := range paths {
+		if _, ok := covered[path]; !ok {
+			skipped++
+			continue
+		}
+		src, rerr := p.src.Read(ctx, p.marker.SrcID, path)
+		if rerr != nil {
+			// 内容拿不到 ≠ 契约不对：报"判不了"，不报 FAIL。
+			unverifiable = append(unverifiable, fmt.Sprintf("%s（读不出内容：%v）", path, rerr))
+			continue
+		}
+		f := invariant.CheckA(entries[path].A, src, extract.Detect(path))
+		switch f.Verdict {
+		case invariant.Fail:
+			fails = append(fails, path+"："+f.Detail)
+		case invariant.Unverifiable:
+			unverifiable = append(unverifiable, path+"："+f.Detail)
+		default:
+			pass++
+		}
+	}
+
+	switch {
+	case len(fails) > 0:
+		return invariant.Finding{ID: id, Verdict: invariant.Fail, Detail: fmt.Sprintf(
+			"%d 个条目的 A 与重算结果不同：%s", len(fails), joinCapped(fails, 3))}
+	case len(unverifiable) > 0:
+		return invariant.Finding{ID: id, Verdict: invariant.Unverifiable, Detail: fmt.Sprintf(
+			"%d 个条目的 A 判不了：%s", len(unverifiable), joinCapped(unverifiable, 3))}
+	case pass == 0:
+		// 一个条目都没比过 → 没有资格报 PASS（那就是"把无法判定伪装成通过"）。
+		return invariant.Finding{ID: id, Verdict: invariant.Unverifiable, Detail: fmt.Sprintf(
+			"没有任何条目可比：索引里 %d 条条目%s", len(entries), skipNote(skipped))}
+	default:
+		return invariant.Finding{ID: id, Verdict: invariant.Pass, Detail: fmt.Sprintf(
+			"%d 个条目的 A 与从内容重算的契约逐字相同%s", pass, skipNote(skipped))}
+	}
+}
+
+// skipNote 拼"跳过 N 条"的说明（N 为 0 时为空串）。
+func skipNote(skipped int) string {
+	if skipped == 0 {
+		return ""
+	}
+	return fmt.Sprintf("；%d 条条目不参与（不在当前覆盖集合内，ORPHAN 是 §9.2 的正常状态）", skipped)
+}
+
+// checkI2 把 invariant.CheckI2 的逐条违反收成一条结论（I2）。
+func checkI2(entries map[string]indexfile.Body) invariant.Finding {
+	const id = "I2"
+	if len(entries) == 0 {
+		// 没有条目就没有可比对的双射；报"判不了"而不是"成立"。
+		return invariant.Finding{ID: id, Verdict: invariant.Unverifiable,
+			Detail: "没有任何条目可比对（索引里没有条目）"}
+	}
+	subs := invariant.CheckI2(entries)
+	if len(subs) == 0 {
+		return invariant.Finding{ID: id, Verdict: invariant.Pass,
+			Detail: fmt.Sprintf("%d 个条目的 R 内部双射成立（正向有则反向有，反向有则正向有）", len(entries))}
+	}
+	details := make([]string, 0, len(subs))
+	for _, s := range subs {
+		details = append(details, s.Detail)
+	}
+	return invariant.Finding{ID: id, Verdict: invariant.Fail, Detail: fmt.Sprintf(
+		"%d 处双射不成立：%s", len(subs), joinCapped(details, 3))}
+}
+
+// checkI3 读两份状态文件并给出 I3 的结论（§8 的 I3 行 + §2）。
+//
+// 状态文件住在 `<git-dir>/idx/` 里，**不随克隆传播**（§2）——所以"文件不在"
+// 与"文件在但内容为空"必须分开：前者报 UNVERIFIABLE（新克隆上无从判定某个 S
+// 有没有被静默丢弃），后者才有资格给结论。读坏了（列数不符等）同样不给结论：
+// 那时记录不可信，比"没有记录"更危险。
+func checkI3(p *project) invariant.Finding {
+	dir := p.stateDir()
+	present := true
+	for _, name := range []string{"retired.tsv", "rejected.tsv"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			present = false
+			break
+		}
+	}
+	if !present {
+		return invariant.CheckI3(nil, nil, false)
+	}
+
+	retired, rerr := indexfile.ReadRetired(dir)
+	rejected, jerr := indexfile.ReadRejected(dir)
+	if rerr != nil || jerr != nil {
+		return invariant.Finding{ID: "I3", Verdict: invariant.Unverifiable, Detail: fmt.Sprintf(
+			"状态文件读不出来（%v / %v）：记录不可信，无从判定有没有 S 被静默丢失", rerr, jerr)}
+	}
+	return invariant.CheckI3(retired, rejected, true)
+}
+
+// joinCapped 用"；"连接若干条说明，最多 n 条。
+// 逐行输出不能无限长：一个坏掉的索引可能有上百条违反，全打出来就把终端刷爆了。
+func joinCapped(items []string, n int) string {
+	if len(items) <= n {
+		return strings.Join(items, "；")
+	}
+	return strings.Join(items[:n], "；") + fmt.Sprintf("，…（共 %d 条）", len(items))
 }
