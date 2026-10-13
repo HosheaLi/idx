@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +25,6 @@ func TestGitBackend_契约(t *testing.T) {
 
 func gitFactory() sourcetest.Factory {
 	return sourcetest.Factory{
-		Name: "git",
 		Kind: source.KindGit,
 
 		Setup: func(t *testing.T) (source.Source, string) {
@@ -60,6 +60,8 @@ func gitFactory() sourcetest.Factory {
 			runGit(t, root, "add", "-A")
 			commit(t, root, msg)
 		},
+
+		AddGitlink: addGitlink,
 	}
 }
 
@@ -77,23 +79,15 @@ func TestGitBackend_从子目录调用结果一致(t *testing.T) {
 	fromRoot := open(t, root)
 	fromSub := open(t, filepath.Join(root, "pkg")) // 子目录
 
-	if a, b := identify(t, ctx, fromRoot), identify(t, ctx, fromSub); a != b {
+	if a, b := sourcetest.Identify(t, ctx, fromRoot), sourcetest.Identify(t, ctx, fromSub); a != b {
 		t.Errorf("Identify 不一致: 根=%q 子目录=%q", a, b)
 	}
-
-	rootFiles := pathsOf(files(t, ctx, fromRoot))
-	subFiles := pathsOf(files(t, ctx, fromSub))
-	if len(rootFiles) != len(subFiles) {
-		t.Fatalf("Files 数量不一致: 根=%v 子目录=%v", rootFiles, subFiles)
-	}
-	for i := range rootFiles {
-		if rootFiles[i] != subFiles[i] {
-			t.Errorf("第 %d 个路径不同: 根=%q 子目录=%q", i, rootFiles[i], subFiles[i])
-		}
+	if a, b := filesFrom(ctx, t, fromRoot), filesFrom(ctx, t, fromSub); !slices.Equal(a, b) {
+		t.Errorf("Files 不一致:\n 根     %v\n 子目录 %v", a, b)
 	}
 
 	// 变更检测也必须锚定仓库根：改的文件在子目录之外，从子目录看一样要报出来。
-	idx := indexOf(t, ctx, fromRoot)
+	idx := sourcetest.IndexOf(t, ctx, fromRoot)
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\n// 改了。\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +113,13 @@ func TestGitBackend_worktree工作树可用(t *testing.T) {
 	runGit(t, root, "worktree", "add", "-q", "--detach", wt)
 
 	src := open(t, wt)
-	if got := identify(t, ctx, src); got == "" {
+	if got := sourcetest.Identify(t, ctx, src); got == "" {
 		t.Error("worktree 里 Identify 返回空值")
 	}
-	if got := pathsOf(files(t, ctx, src)); len(got) != len(sourcetest.FixturePaths()) {
-		t.Errorf("worktree 里 Files = %v，期望 %v", got, sourcetest.FixturePaths())
+	// 比**集合**而不是数量：数量相等而路径全错也能"通过"。
+	got, want := filesFrom(ctx, t, src), sourcetest.FixturePaths()
+	if !slices.Equal(got, want) {
+		t.Errorf("worktree 里 Files 与语料不一致:\n 得到 %v\n 期望 %v", got, want)
 	}
 }
 
@@ -165,24 +161,52 @@ func TestGitBackend_根与状态目录由git解析(t *testing.T) {
 	}
 }
 
+// 空仓库（只有 init、没有提交）必须报错，且**不能**报成"不是 git 仓库"。
+//
+// 实测：unborn HEAD 上 `rev-parse --show-toplevel` 是 exit 0，所以仓库解析成功、
+// 失败发生在 Identify——PRD §8 要求这种情况报「尚无提交，无可索引内容」。
+func TestGitBackend_空仓库报错(t *testing.T) {
+	ctx := context.Background()
+	root := newTestRepo(t) // 只 init，不提交
+
+	repo, err := gitrepo.Open(ctx, root)
+	if err != nil {
+		t.Fatalf("unborn HEAD 也是合法仓库，Open 不该失败: %v", err)
+	}
+	if _, err := repo.Identify(ctx); err == nil {
+		t.Error("没有提交时必须报错，不能返回空 src_id——空值会让下游去跑 `git diff \"\"`")
+	}
+}
+
 // newTestRepo 建一个临时 git 仓库，返回**物理路径**。
 //
 // ⚠️ 必须解析符号链接（TESTING §4.1）：macOS 上 t.TempDir() 可能落在
 // /var/folders/…，而 /tmp 是 /private/tmp 的符号链接——git 报告的仓库根
 // 与传入路径不一致会触发边界失配。调研阶段与本机原型各踩过一次。
+//
+// ⚠️ **刻意**把仓库配置设成 `true`（转义非 ASCII），与实现所需的值**相反**：
+//
+//   - 夹具一旦替实现兜底（设成 `false`），契约就抓不到"实现忘了处理路径转义"的回归
+//     ——实测过：删掉实现里的防护，契约照样全绿；
+//   - 设成显式值也让结果**不依赖跑测试那台机器的全局 git 配置**
+//     （用户完全可能全局设了 `core.quotepath=false`）。
+//
+// 注意真正承重的是实现侧的 `-z`（它抑制**全部**转义），`-c core.quotepath=false` 只是兜底。
 func newTestRepo(t *testing.T) string {
 	t.Helper()
 	root := evalSymlinks(t, t.TempDir())
 	runGit(t, "", "init", "-q", "-b", "main", root)
-	// 夹具里统一设 core.quotepath=false：否则非 ASCII 路径会被 git 转义成
-	// `\345\233\276...`，而我们的语料里有中文文件名。
-	runGit(t, root, "config", "core.quotepath", "false")
+	runGit(t, root, "config", "core.quotepath", "true")
 	return root
 }
 
+// writeFixture 把语料原样落盘，外加一条**符号链接**。
+//
+// 符号链接是契约的一部分：它的体积是链接目标的字节数（`os.Stat` 会跟随、
+// 算成目标文件的大小），它的 Read 返回链接目标本身（blob 语义）。
 func writeFixture(t *testing.T, root string) {
 	t.Helper()
-	for rel, content := range sourcetest.FixtureFiles {
+	for rel, content := range sourcetest.Fixture() {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			t.Fatal(err)
@@ -191,6 +215,21 @@ func writeFixture(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Symlink(sourcetest.FileMain, filepath.Join(root, sourcetest.FileLink)); err != nil {
+		t.Fatalf("创建符号链接失败: %v", err)
+	}
+}
+
+// addGitlink 造一个 submodule 条目（mode 160000）并提交，返回它的路径。
+//
+// **不需要真的 submodule**：`ls-tree` 对它输出的 size 列是 `-`，而它的内容
+// 根本不在本仓库里——正是 `Files` 必须排除它的那两个理由。
+func addGitlink(t *testing.T, root string) string {
+	t.Helper()
+	head := strings.TrimSpace(runGit(t, root, "rev-parse", "HEAD"))
+	runGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+sourcetest.Submodule)
+	commit(t, root, "加上 gitlink")
+	return sourcetest.Submodule
 }
 
 // commit 的**全部身份信息走 -c**：绝不写、也不依赖用户的全局 git 配置
@@ -244,37 +283,8 @@ func open(t *testing.T, dir string) source.Source {
 	return repo
 }
 
-func identify(t *testing.T, ctx context.Context, src source.Source) string {
+// filesFrom 是 sourcetest.Files 在当前状态上的简写。
+func filesFrom(ctx context.Context, t *testing.T, src source.Source) []string {
 	t.Helper()
-	id, err := src.Identify(ctx)
-	if err != nil {
-		t.Fatalf("Identify 失败: %v", err)
-	}
-	return id
-}
-
-func files(t *testing.T, ctx context.Context, src source.Source) []source.FileMeta {
-	t.Helper()
-	metas, err := src.Files(ctx, source.Current)
-	if err != nil {
-		t.Fatalf("Files 失败: %v", err)
-	}
-	return metas
-}
-
-func indexOf(t *testing.T, ctx context.Context, src source.Source) source.Indexed {
-	t.Helper()
-	idx := source.Indexed{Kind: src.Kind(), ID: identify(t, ctx, src), Baselines: map[string]string{}}
-	for _, m := range files(t, ctx, src) {
-		idx.Baselines[m.Path] = m.Digest
-	}
-	return idx
-}
-
-func pathsOf(metas []source.FileMeta) []string {
-	paths := make([]string, 0, len(metas))
-	for _, m := range metas {
-		paths = append(paths, m.Path)
-	}
-	return paths
+	return sourcetest.PathsOf(sourcetest.Files(t, ctx, src, source.Current))
 }

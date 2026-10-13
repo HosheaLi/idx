@@ -3,8 +3,17 @@
 // 它是**唯一**调用 `git` 的地方：上层（漂移检测、三个只读命令、写入路径）
 // 只认 source.Source，不认识 git（ARCHITECTURE §3.0）。
 //
-// 所有命令都带 `-c core.quotepath=false`：否则非 ASCII 路径会被转义成
-// `\345\233\276...`，而真实工程里恰好有中文文件名（§3.7 实测）。
+// 路径输出的纪律，**承重的是 `-z`**：
+//
+//   - 所有**输出路径**的命令带 `-z`。NUL 分隔的输出不做**任何**转义——实测含
+//     `"`、反斜杠、控制字符、非 ASCII 的路径都原样给出；
+//   - 所有命令另带 `-c core.quotepath=false`，它是**冗余兜底**：路径输出既然都走
+//     `-z`，这个参数就已不生效（实测）。留着它是为了防止将来新增一个不带 `-z`
+//     的输出命令时悄悄退回转义——那时 `Read` 会拿到**假路径**并必定失败。
+//
+// 转义的后果是实测过的：`ls-tree` 把 `src/qu"ote.go` 输出成 `"src/qu\"ote.go"`、
+// 把 `中文.go` 输出成 `"\344\270\255\346\226\207.go"`，拿它们 `cat-file` 得到
+// `fatal: path does not exist`，而覆盖集合里会多出一个永远 `MISSING` 的幽灵。
 package gitrepo
 
 import (
@@ -52,7 +61,14 @@ var _ source.Source = (*Repo)(nil)
 func Open(ctx context.Context, dir string) (*Repo, error) {
 	rootOut, _, err := execGit(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, fmt.Errorf("%s 不是 git 仓库（或没有提交历史）: %w", dir, err)
+		// 不猜原因。实测：unborn HEAD（只有 init、没有提交）上
+		// `--show-toplevel` 是 **exit 0**，所以"没有提交历史"这个说法不成立；
+		// 而 git 根本没装时，exec 的错误也会落到这里——那是环境问题，
+		// 不是"这个目录不是仓库"，让用户按错的线索去查会更久。
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, fmt.Errorf("未找到 git 可执行文件（git backend 需要 git ≥ 2.30 在 PATH 中）: %w", err)
+		}
+		return nil, fmt.Errorf("无法把 %s 解析为 git 仓库: %w", dir, err)
 	}
 	root := strings.TrimSpace(string(rootOut))
 	if root == "" {
@@ -74,6 +90,9 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 func (r *Repo) Root() string { return r.root }
 
 // GitDir 返回 per-worktree 的 git 目录。状态目录 `<git-dir>/idx/` 建在它下面（§2.1）。
+//
+// 调用方是切片 7/9 的状态目录与写入路径；测试用它在 worktree 下断言
+// 它不等于 `<root>/.git`——那是个**文件**。
 func (r *Repo) GitDir() string { return r.gitDir }
 
 func (r *Repo) Kind() source.Kind { return source.KindGit }
@@ -104,12 +123,14 @@ func (r *Repo) Files(ctx context.Context, rev string) ([]source.FileMeta, error)
 
 	// `-l` 会按偏移读对象头，实测 `ls-tree -r` 14.6ms → `-r -l` 18.7ms（+4.1ms）。
 	// 这 4ms 换来的是**不必对每个文件 stat**，值。
-	out, _, err := execGit(ctx, r.root, "ls-tree", "-r", "-l", rev)
+	// `-z`：路径按 NUL 分隔、**不做 C 风格转义**（见包注释）。
+	// `-l` 与 `-z` 可同时用，条目内部仍是 `meta<TAB>path`（实测）。
+	out, _, err := execGit(ctx, r.root, "ls-tree", "-r", "-l", "-z", rev)
 	if err != nil {
 		return nil, fmt.Errorf("枚举 %s 的文件失败: %w", rev, err)
 	}
 
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	lines := splitNUL(out)
 	metas := make([]source.FileMeta, 0, len(lines))
 	for _, line := range lines {
 		if line == "" {
@@ -156,13 +177,13 @@ func (r *Repo) Changed(ctx context.Context, idx source.Indexed) ([]string, error
 
 	// 只给一个 commit：另一端是**工作区**，因此包含未提交的改动。
 	// 用内容比对而不是提交列表比对——后者在「改了又改回」时会误报（§3.7 实测）。
-	tracked, _, err := execGit(ctx, r.root, "diff", "--name-only", idx.ID)
+	tracked, _, err := execGit(ctx, r.root, "diff", "--name-only", "-z", idx.ID)
 	if err != nil {
 		return nil, fmt.Errorf("比对 %s 与工作区失败: %w", idx.ID, err)
 	}
 	// 未跟踪文件：它们不属于任何提交，sync 永远覆盖不到，
 	// 上层据此报 MISSING 而不是 STALE，否则就是永久 STALE（§3.5）。
-	untracked, _, err := execGit(ctx, r.root, "ls-files", "--others", "--exclude-standard")
+	untracked, _, err := execGit(ctx, r.root, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("枚举未跟踪文件失败: %w", err)
 	}
@@ -170,7 +191,7 @@ func (r *Repo) Changed(ctx context.Context, idx source.Indexed) ([]string, error
 	seen := map[string]bool{}
 	var paths []string
 	for _, out := range [][]byte{tracked, untracked} {
-		for _, p := range splitLines(out) {
+		for _, p := range splitNUL(out) {
 			if !seen[p] {
 				seen[p] = true
 				paths = append(paths, p)
@@ -213,7 +234,7 @@ func (r *Repo) CoveredBy(ctx context.Context, idx source.Indexed, covered []stri
 		return false, fmt.Errorf("比对 %s 与 HEAD 失败: %w", idx.ID, err)
 	}
 
-	diffOut, _, err := execGit(ctx, r.root, "diff", "--name-only", idx.ID, "HEAD")
+	diffOut, _, err := execGit(ctx, r.root, "diff", "--name-only", "-z", idx.ID, "HEAD")
 	if err != nil {
 		return false, fmt.Errorf("取 %s 与 HEAD 的差异清单失败: %w", idx.ID, err)
 	}
@@ -221,7 +242,7 @@ func (r *Repo) CoveredBy(ctx context.Context, idx source.Indexed, covered []stri
 	for _, p := range covered {
 		inCovered[p] = true
 	}
-	for _, p := range splitLines(diffOut) {
+	for _, p := range splitNUL(diffOut) {
 		if inCovered[p] {
 			return false, nil
 		}
@@ -245,8 +266,13 @@ func (r *Repo) Read(ctx context.Context, rev, path string) ([]byte, error) {
 
 // execGit 是所有 git 子进程的唯一入口。
 //
-// 返回值里的 code 只在命令以非零退出时才有意义：调用方按需解释
-// （`diff --quiet` 的 1 表示"有差异"，不是错误）。
+// 返回的 code 只在正常退出（0）或 git 自己以非零码退出时才有意义：
+//
+//	0   —— 成功
+//	>0  —— git 的退出码（`diff --quiet` 的 1 表示"有差异"，不是错误）
+//	-1  —— **进程根本没正常退出**（启动失败 / 被 ctx 打断），此时 err 一定非空
+//
+// 调用方判断"有差异"这类语义时只看 code；把 -1 当成 1 会静默吞掉环境故障。
 func execGit(ctx context.Context, dir string, args ...string) (stdout []byte, code int, err error) {
 	ctx, cancel := withDefaultTimeout(ctx)
 	defer cancel()
@@ -255,6 +281,12 @@ func execGit(ctx context.Context, dir string, args ...string) (stdout []byte, co
 	cmd := exec.CommandContext(ctx, "git", full...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
+
+	// WaitDelay 让超时成为**硬上界**：Stdout 是 bytes.Buffer 时 Go 走
+	// os.Pipe + 拷贝 goroutine，若 git 派生的子进程（分页器、`diff.external`）
+	// 还攥着写端，Run() 会越过 deadline 一直等下去——而这条路径上等着的是
+	// 用户的 `git commit`。
+	cmd.WaitDelay = 2 * time.Second
 
 	if runErr := cmd.Run(); runErr != nil {
 		// 被 ctx 打断（超时/取消）与 git 自己失败要分开：前者是环境问题，
@@ -281,11 +313,15 @@ func withDefaultTimeout(ctx context.Context) (context.Context, context.CancelFun
 	return context.WithTimeout(ctx, gitTimeout)
 }
 
-// splitLines 把 git 的输出切成非空行。git 的路径输出是**一行一个**的。
-func splitLines(out []byte) []string {
-	text := strings.TrimRight(string(out), "\n")
+// splitNUL 切开 git `-z` 的输出。
+//
+// **路径类的输出必须走 -z**：git 对含 `"`、`\`、控制字符的路径无条件做
+// C 风格转义，`core.quotepath=false` 只关得掉非 ASCII 那一半（见包注释）。
+// NUL 分隔的输出不做任何转义，这是拿到真实路径的唯一方式。
+func splitNUL(out []byte) []string {
+	text := strings.TrimRight(string(out), "\x00")
 	if text == "" {
 		return nil
 	}
-	return strings.Split(text, "\n")
+	return strings.Split(text, "\x00")
 }
