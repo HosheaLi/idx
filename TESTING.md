@@ -200,6 +200,10 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ✅ 已完成（六行恒打印；`--why` / `--excluded` / `--worktree`；E2E 逐行断言） |
 | 8 | `idx read` | 新鲜度先于内容输出 | M1 | ✅ 已完成（§1.1 逐字节：头行 4 种 + 明细 4 种 + 条目原样块；L1＋被请求路径的 L1′） |
 | 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ✅ 已完成（死锁回归 E2E 含**反面断言**：`git add` 后 `verify` exit 0，同一时刻 `status --worktree` 必须报漂移） |
+| 10 | `dirsrc` | `dir` backend：遍历工作区、内容 sha256、`Identify` = 覆盖集合清单哈希、`Changed`/`CoveredBy` 按基线**前缀**比对 | M1.5 | ✅ 已完成（契约对 dir 13 PASS + 1 SKIP，94.0%；`cp -R` 副本上身份相同 = I7′） |
+| 11 | `idx build`（骨架写入） | 全量重建：标记 + `## <path> <12hex>` 骨架条目；原子替换；I5 写前复核身份 | M1.5 | ✅ 已完成（无 VCS 目录 6,804 条目一次建成；重跑字节相同；`--rev` 显式按 G2 拒绝） |
+| 12 | dir 的 L1 走缓存遍历 | dir 没有提交可 diff → L1 = 摘要全量比对，必须复用自建 stat 缓存 | M1.5 | ✅ 已完成（冷 234.9ms / 热 65.6ms；缓存写坏后结论不变） |
+| 13 | dir 全链路 E2E | 无 VCS 目录上 build→status→read；新增→MISSING、删除→ORPHAN；`cp -R` 后仍 CLEAN；写状态不引起自漂移 | M1.5 | ✅ 已完成（9 条 E2E，含真符号链接探针） |
 
 ### 5.1 里程碑划分（M1 只做 git）
 
@@ -226,9 +230,22 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 > 复现：`go test ./...` 与 `IDX_PERF=1 go test ./internal/cmd/ -run TestStatusPerformance -v`
 > （性能夹具按 §5 的夹具纪律：真实形态目录树 + `file://` 克隆 + 逐条打印子进程清单）。
 >
+> **M1.5 状态：已完成（2026-10-13）**，四条判据逐条有新鲜证据：
+>
+> | 判据 | 证据 |
+> |---|---|
+> | ① **无 VCS 目录**上 `build`→`status`→`read` 全链路可用 | E2E 9 条（`TestDirBuildStatusReadLoop` 等：build 写骨架条目 → status CLEAN → read 条目原样；含新增→MISSING、删除→ORPHAN、改文件→STALE）。性能夹具上 `build` 一次写出 **6,804 个条目**（src_id 是 64 位清单 sha256） |
+> | ② 契约测试对 **git 与 dir 都通过** | `sourcetest` 同一套契约（14 条）：git 全绿；dir **13 PASS + 1 SKIP**——gitlink 那条在 `AddGitlink == nil` 时按 Factory 契约跳过（不是"没跑"，dir 本就没有 submodule 概念）；dirsrc 覆盖率 **94.0%**。开发中修掉套件自身一处缺陷：`contractFilesRev` 的 dir 分支原先拿"改动前"的集合比"改动后"，测的是"状态变没变"而非"rev 被忽略"，与 `contractFiles` 互相矛盾——已改为两次取值都在改动之后 |
+> | ③ `cp -R` 后身份仍匹配（I7′） | 契约里一次 + E2E 一次（`TestDirCopyKeepsIdentity`，夹具**放了真符号链接**当探针）。⚠️ 必须 `cp -R`：实测 macOS 27.0.1 的 BSD `cp -r` **跟随**符号链接，副本里 `link.go` 变成普通文件（`islink=False`、`lstat_size=3`）→ `Identify` 必变，那条断言会变成"复制命令丢了链接语义"的假红 |
+> | ④ dir **热 ≤300ms / 冷 ≤500ms** | 6,804 文件真实形态**无 VCS** 目录：冷 **234.9ms**（无 stat 缓存，全量 sha256）/ 热 **65.6ms**（5 样本 62.9–66.4ms）。复跑：`IDX_PERF=1 go test ./internal/cmd/ -run TestDirStatus` |
+>
+> **M1.5 有意不做**：内容层（二进制 / 非 UTF-8 与 `<!-- idx-excluded -->` 块）——§9.1.2 的分工表把它归给 `idx sync`（M2）；
+> `idx init`（G5）与 `idx cache gc|stat`（G3）不在判据里，规格也仍未定义；
+> `build --rev` 的语义是 **G2**（M2）——M1.5 显式拒绝该 flag 而不是静默忽略。
+
 > **M1 有意留下的口子**（都在 ARCHITECTURE §10.5 有编号，不假装已解决）：
 > `--json`（G1 schema 未定义 → 显式 exit 2 拒绝，不静默忽略）、
-> `lock`（G7 归属未定义；M1 全是只读命令 → 不拿锁，`stat.tsv` 用 tmp+rename 原子写）。
+> `lock`（G7 归属未定义；只读命令 → 不拿锁，`stat.tsv` 用 tmp+rename 原子写）。
 
 > **`idx build` 从 M2 提前到 M1.5**：它是 `dir` backend 的前置条件，
 > 而且是"写 INDEX.md"的最小路径——没有它，M1.5 的判据全部不可达。

@@ -3,14 +3,13 @@
 > 在项目根维护一份**能自我证明新鲜度**的代码索引，让 AI coding agent 用几十毫秒（2000 文件量级）确认它可信，
 > 再用最少的 token 拿到项目全局认知。
 
-**状态：M1 已完成（2026-10-13）。** `idx status` / `idx read` / `idx verify` 三个只读命令可用：
-`indexfile`（标记 v4 + 条目）、`drift`（集合运算 + 标记自洽性前置门）、`coverage`（覆盖规则 +
-`.idx.toml` + `cov` 指纹）、`statcache`（只用于证伪的 stat 缓存）、git backend 的 `Source` 接缝全部落地。
-实测：**6,804 文件 `file://` clone 态仓库上完整 `status` 中位数 96.7ms**（门槛 150ms），
-`status --worktree`（L2）冷 302ms / 热 147ms。
-下一步 **M1.5**：`idx build` 的最小写入路径 + `dir` backend（无版本控制的目录）。
-切片状态与里程碑判据见 [TESTING §5.1](TESTING.md)，本轮接口冻结与决策记录见
-[docs/plan/M1-phase1-接口冻结.md](docs/plan/M1-phase1-接口冻结.md)。
+**状态：M1.5 已完成（2026-10-13）。** 四个命令可用：`status` / `read` / `verify` / `build`；
+两种数据源可用：**git** 与 **dir（无版本控制，零外部依赖）**。
+实测 6,804 文件：git 的完整 `status` 中位数 **79.8ms**（门槛 150ms）；
+无 VCS 目录的 `status` 冷 **234.9ms** / 热 **65.6ms**（门槛 500 / 300ms）。
+`idx build` 写的是**骨架条目**（标记 + `## <path> <12hex>`）——`F`/`R`/`A`/`S` 与模型层属 M2。
+切片状态与里程碑判据见 [TESTING §5.1](TESTING.md)，两轮接口冻结与决策记录见
+[docs/plan/](docs/plan/M1-phase1-接口冻结.md)。
 
 ---
 
@@ -50,14 +49,14 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 cmd/idx/                  CLI 入口（只做参数解析与装配）        ← 已完成
 internal/
   indexfile/              INDEX.md 标记与条目的解析与序列化（纯函数）  ← 已完成（v4）
-  source/                 Source 接缝（数据源无关）              ← 已完成（git）
-    gitrepo/                唯一调用 git 的地方
+  source/                 Source 接缝（数据源无关）              ← 已完成（git + dir）
+    gitrepo/                backend: git（唯一调用 git 的地方）
+    dirsrc/                 backend: dir / 无 VCS（零外部依赖）    ← M1.5
     sourcetest/             三个 backend 共用的契约套件（TESTING §4.0）
   coverage/               覆盖规则 + .idx.toml + cov 指纹（纯函数） ← 已完成
   drift/                  漂移分类 + 标记自洽性前置门（纯函数）    ← 已完成
   statcache/              自建 stat 缓存（只用于证伪，ADR-0002）   ← 已完成
-  cmd/                    三个只读子命令的装配与输出契约          ← 已完成
-  dirsrc/                 backend: dir / 无 VCS（最高频场景）      ← 计划（M1.5）
+  cmd/                    四个子命令的装配与输出契约              ← 已完成
   entry/                  条目模型 + 三条机械闸门（纯函数）        ← 计划（M2）
   modelfile/              模型客户端（OpenAI 兼容）               ← 计划（M2）
 docs/research/            调研档案 + 一次性验证脚本
@@ -81,7 +80,7 @@ gofmt -l .               # 格式检查
 | backend | 需要什么 | 状态 |
 |---|---|---|
 | `git` | `git` ≥ 2.30 | ✅ 已完成（探活用 `rev-parse --verify --quiet`；`cat-file -e` 在 Apple Git 2.54 上对缺失对象返回 128，分不开"对象不在本副本"与"git 故障"） |
-| `dir`（**无版本控制**） | **零外部依赖** | 排 **M1.5**（与 `idx build` 的最小写入路径同批） |
+| `dir`（**无版本控制**） | **零外部依赖** | ✅ 已完成（M1.5）：`build`→`status`→`read` 全链路；状态目录 `<root>/.idx/`；`cp -R` 到别处身份仍匹配（I7′） |
 | `svn` | `svn` CLI | 排 **M3** |
 
 > **「我拿到一个项目，它没有 git 也没有 svn」** 是最高频的场景，也是 `dir` backend 存在的理由。
