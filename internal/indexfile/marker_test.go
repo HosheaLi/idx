@@ -3,12 +3,12 @@ package indexfile
 import "testing"
 
 // 切片 1：从 INDEX.md 文本里解析机器标记。
-// 标记是漂移检测的唯一依据（src_kind + src_id），也是防线①的载体。
+// 标记是漂移检测的唯一依据（src_kind + src_id + cov），也是防线①的载体。
 
 func TestParseMarker_有合法标记_返回全部字段(t *testing.T) {
 	doc := []byte(`# 代码索引
 
-<!-- idx-state: {"v":3,"src_kind":"git","src_id":"def456","model":"deepseek-flash","prompt":"v2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"def456","cov":"8f4b2c1d9e0a","model":"deepseek-flash","prompt":"v2"} -->
 
 ## src/a.go
 F: 演示文件
@@ -29,6 +29,9 @@ F: 演示文件
 	}
 	if m.SrcID != "def456" {
 		t.Errorf("SrcID = %q，期望 def456", m.SrcID)
+	}
+	if m.Cov != "8f4b2c1d9e0a" {
+		t.Errorf("Cov = %q，期望 8f4b2c1d9e0a", m.Cov)
 	}
 	if m.Model != "deepseek-flash" {
 		t.Errorf("Model = %q，期望 deepseek-flash", m.Model)
@@ -61,7 +64,7 @@ func TestParseMarker_标记JSON损坏_返回错误(t *testing.T) {
 	// 否则漂移检测会退化成全量重建，而用户不知道索引被人改坏了。
 	doc := []byte(`# 代码索引
 
-<!-- idx-state: {"v":3,"src_kind":"git","src_id": -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id": -->
 
 ## src/a.go
 F: 演示

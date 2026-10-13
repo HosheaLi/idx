@@ -15,10 +15,13 @@ import (
 //   - v1 存 `src_tree`（工作树的临时树对象）。那个对象不被任何 commit 引用，
 //     克隆后消失，会让 `idx status` 直接 `fatal: bad object`。
 //   - v2 存 `src_commit`。只在 git 下有意义——svn 和无版本控制时没有"commit"可言。
-//   - **v3 存 `src_kind` + `src_id`**，与数据源无关（见 docs/adr/0003）。
+//   - v3 存 `src_kind` + `src_id`，与数据源无关（见 docs/adr/0003）。
+//   - **v4 增加 `cov`（覆盖规则指纹）**：规则一变，`MISSING`/`ORPHAN`/`EXCLUDED`
+//     的判定基础整体改变，而这个变化在 v3 下**不可检出**——用户只会看到一堆
+//     来历不明的 `MISSING`/`ORPHAN`（ARCHITECTURE §2.2）。
 //
 // **不同版本的语义不同，读不认识的版本必须报错，不能猜着读。**
-const MarkerVersion = 3
+const MarkerVersion = 4
 
 // Kind 是数据源类型。取值只有三个，未知值一律判为损坏。
 type Kind string
@@ -58,9 +61,55 @@ type Marker struct {
 	// 拿它跟当前状态一比就知道要不要细查。
 	SrcID string `json:"src_id"`
 
+	// Cov 是**覆盖规则指纹**（12 个小写十六进制字符）：生成这份索引时所用的
+	// 那套覆盖规则（后缀白名单 / 体积上限 / 排除表）的 sha256 前 12 位。
+	// 算法见 ARCHITECTURE §2.2。
+	//
+	// 它与 Model/Prompt 是同一类判据——"整份索引的断言基础变了"：
+	// 规则变了，`MISSING`/`ORPHAN`/`EXCLUDED` 全都换了含义，那份索引不能再被当作
+	// "只是某些文件陈旧"。检出不符 → 报 OVERDUE 并提示重建。
+	//
+	// 它同样受 I7′ 约束：规则来自项目根的 `.idx.toml` 与二进制内置默认，
+	// 任何副本上都能独立重算。
+	Cov string `json:"cov"`
+
 	// Model 与 Prompt 用于在换模型或改提示词后把整份索引判为过期。
-	Model  string `json:"model"`
-	Prompt string `json:"prompt"`
+	// 为空表示"这份索引不是模型生成的"（M1 的骨架阶段就是这样），因此省略不写。
+	Model  string `json:"model,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
+}
+
+// covRE 是覆盖规则指纹的形状：12 个小写十六进制字符——与每条目摘要同形（§3.3）。
+var covRE = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// validate 是"这个标记能不能当断言用"的**唯一**判据。
+//
+// ParseMarker 与 FormatMarker 共用它。两处各写一遍必然会漂移，
+// 而漂移的表现就是"写出去的标记自己读不回来"——那正是标记最不该有的性质。
+func (m Marker) validate() error {
+	if m.Version != MarkerVersion {
+		return fmt.Errorf(
+			"idx-state 标记版本 %d 无法识别（本版本只支持 %d）；请运行 idx build 重建索引",
+			m.Version, MarkerVersion)
+	}
+	if !m.SrcKind.valid() {
+		return fmt.Errorf(
+			"idx-state 标记的 src_kind %q 无法识别（只支持 git / svn / dir）；请运行 idx build 重建索引",
+			m.SrcKind)
+	}
+	// 缺 SrcID 的标记会让下游去跑 `git diff "" HEAD`，那是 `fatal: bad revision ''`——
+	// 比"没有标记"危险得多，因为调用方以为一切正常。
+	if m.SrcID == "" {
+		return fmt.Errorf("idx-state 标记缺少 src_id，无法据此判断新鲜度")
+	}
+	// cov 的形状也要校验：被改坏的 cov 与"规则真的变了"对用户的行动是一样的（重建），
+	// 但让它显式暴露成"标记损坏"，好过伪装成一次规则变更。
+	if !covRE.MatchString(m.Cov) {
+		return fmt.Errorf(
+			"idx-state 标记的 cov %q 不是 12 位小写十六进制（覆盖规则指纹）；请运行 idx build 重建索引",
+			m.Cov)
+	}
+	return nil
 }
 
 // markerRE 匹配独占一行的机器标记，**不要求中间的 JSON 合法**。
@@ -93,21 +142,31 @@ func ParseMarker(doc []byte) (Marker, bool, error) {
 	if err := json.Unmarshal(m[1], &marker); err != nil {
 		return Marker{}, false, fmt.Errorf("解析 idx-state 标记失败: %w", err)
 	}
-
-	// 形状合法不等于能用。缺 SrcID 的标记会让下游去跑 `git diff "" HEAD`，
-	// 那是 `fatal: bad revision ''`——比"没有标记"危险得多，因为调用方以为一切正常。
-	if marker.Version != MarkerVersion {
-		return Marker{}, false, fmt.Errorf(
-			"idx-state 标记版本 %d 无法识别（本版本只支持 %d）；请运行 idx build 重建索引",
-			marker.Version, MarkerVersion)
-	}
-	if !marker.SrcKind.valid() {
-		return Marker{}, false, fmt.Errorf(
-			"idx-state 标记的 src_kind %q 无法识别（只支持 git / svn / dir）；请运行 idx build 重建索引",
-			marker.SrcKind)
-	}
-	if marker.SrcID == "" {
-		return Marker{}, false, fmt.Errorf("idx-state 标记缺少 src_id，无法据此判断新鲜度")
+	if err := marker.validate(); err != nil {
+		return Marker{}, false, err
 	}
 	return marker, true, nil
+}
+
+// FormatMarker 把标记序列化成 INDEX.md 头部独占一行（**不含换行**）的 HTML 注释。
+//
+// 输出是**源的函数**：同一个 Marker 连算一百次字节相同——不含时间戳、不含随机数。
+// 否则每次重跑都产生一个 diff，实测直接导致无限提交循环（docs/research/04 §12）。
+//
+// 非法标记**拒绝序列化并返回错误**，不"尽力而为"地写出去：写一个读不回来的标记，
+// 等于把"索引被改坏"伪装成"一切正常"。
+func FormatMarker(m Marker) (string, error) {
+	if err := m.validate(); err != nil {
+		return "", err
+	}
+	// json.Marshal 默认转义 `<` `>` `&`（HTML escaping）。这不是可选项：
+	// 它保证 SrcID 里即使出现 `-->` 或 `<script>` 也关不掉这段注释、穿不出标记。
+	//
+	// 这条错误分支在 Marker 只有 string/int 时不可达（覆盖率因此停在 96%），
+	// 但保留它：字段类型将来一变，吞掉 error 就会静默写出半截标记。
+	body, err := json.Marshal(m)
+	if err != nil {
+		return "", fmt.Errorf("序列化 idx-state 标记失败: %w", err)
+	}
+	return "<!-- idx-state: " + string(body) + " -->", nil
 }
