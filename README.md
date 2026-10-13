@@ -3,8 +3,10 @@
 > 在项目根维护一份**能自我证明新鲜度**的代码索引，让 AI coding agent 用几十毫秒（2000 文件量级）确认它可信，
 > 再用最少的 token 拿到项目全局认知。
 
-**状态：M1 实现中。** 目前只有 `internal/indexfile` 的标记解析（含测试）。
-设计已定稿，可执行规格见下方文档。
+**状态：M1 实现中。** 已完成 `internal/indexfile` 的标记解析/序列化（v4，含往返与
+非法拒绝测试）与 `internal/source` 接缝 + git backend——**backend 契约测试已立住**
+（TESTING §4.0，同一套测试将来要对 git / svn / dir 各跑一遍）。
+CLI 与三个只读子命令尚未开工。设计已定稿，可执行规格见下方文档。
 
 ---
 
@@ -43,11 +45,14 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 ```
 cmd/idx/                  CLI 入口（只做参数解析与装配）        ← 计划
 internal/
-  indexfile/              INDEX.md 的解析与序列化（纯函数）      ← 实现中
+  indexfile/              INDEX.md 标记的解析与序列化（纯函数）  ← 已完成（v4）
+  source/                 Source 接缝（数据源无关）              ← 已完成（git）
+    gitrepo/                唯一调用 git 的地方
+    sourcetest/             三个 backend 共用的契约套件（TESTING §4.0）
   drift/                  漂移分类（纯函数）                     ← 计划
-  entry/                  条目模型 + 三条机械闸门（纯函数）      ← 计划
-  gitrepo/                唯一调用 git 的地方（接口）            ← 计划
-  modelfile/              模型客户端（OpenAI 兼容）              ← 计划
+  statcache/              自建 stat 缓存（只用于证伪，ADR-0002） ← 计划
+  entry/                  条目模型 + 三条机械闸门（纯函数）      ← 计划（M2）
+  modelfile/              模型客户端（OpenAI 兼容）              ← 计划（M2）
 docs/research/            调研档案 + 一次性验证脚本
 ```
 
@@ -67,9 +72,9 @@ gofmt -l .               # 格式检查
 
 | backend | 需要什么 | 状态 |
 |---|---|---|
-| `git` | `git` ≥ 2.30 | ✅ 已设计 |
-| `dir`（**无版本控制**） | **零外部依赖** | 排 M3 |
-| `svn` | `svn` CLI | 排 M4 |
+| `git` | `git` ≥ 2.30 | ✅ 已实现（契约测试已立住） |
+| `dir`（**无版本控制**） | **零外部依赖** | 排 **M1.5**（与 `idx build` 的最小写入路径同批） |
+| `svn` | `svn` CLI | 排 **M3** |
 
 > **「我拿到一个项目，它没有 git 也没有 svn」** 是最高频的场景，也是 `dir` backend 存在的理由。
 > 实测无 VCS 的漂移检测：热路径 **122ms** / 冷路径 **324ms**（6,616 文件 / 69MB），可行。

@@ -36,7 +36,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | **S1** | `internal/indexfile` | **纯函数**：文本进、结构出 | Unit | `INDEX.md` 的格式契约；漂移检测与闸门都依赖它 |
 | **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, verifiable bool) → Report` | Unit | 漂移**分类规则**（§9.2 六种状态）。backend 的输出作为参数传入，因此不需要真仓库 |
 | **S3** | `internal/entry` 闸门 | **纯函数**：`(path, f string, ss []S, src []byte) → []Violation` | Unit | 三条机械闸门；纯判定，零 IO。**`path` 是必需的**——G2③ 要拿文件基名判断"主类型名"，早先漏了它，那条闸门按签名根本写不出来 |
-| **S4** | `internal/source` | **接口** `Source`（§3.0）：`Kind/Snapshot/Files/Changed/CoveredBy/Read` | Contract + Integration | 三个 backend 共用一套契约测试。**契约测试是这里的重点**——它保证 git/svn/dir 语义一致 |
+| **S4** | `internal/source` | **接口** `Source`（§3.0）：`Kind/Identify/Files/Changed/CoveredBy/Read` | Contract + Integration | 三个 backend 共用一套契约测试（套件在 `internal/source/sourcetest`）。**契约测试是这里的重点**——它保证 git/svn/dir 语义一致 |
 | **S4′** | 同上，`dir` backend | 无 VCS 目录 | Integration | **零外部依赖**，是三个 backend 里最容易测的；也是"复制到另一台机器仍可判定"（I7′）的验证场 |
 | **S4a** | `internal/statcache` | 纯函数 + 文件 IO | Unit + Integration | 缓存只用于证伪（跳过哈希），**缓存丢失只能变慢、不能给出错误结论**——这条要有专门测试 |
 | **S5** | CLI | `idx <cmd>` 的 stdout + exit code | E2E | 只覆盖关键路径，不重复单元测试已覆盖的分支 |
@@ -73,16 +73,45 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 
 ### 4.0 backend 契约测试（S4）
 
-同一个测试函数跑三遍，三个 backend 都要过：
+**同一套测试跑三遍，三个 backend 都要过。** 套件是 `internal/source/sourcetest`——
+一个能被 import 的**普通包**（不是 `_test.go`）：它必须与三个实现分离，
+否则"同一套契约"会退化成三份各写各的测试。
+
+套件由**原语**驱动，而不是让每个 backend 自己写测试体：
+
+```go
+// Factory 把"怎么造一个项目"与"契约是什么"分开。
+type Factory struct {
+    Name string
+    Kind source.Kind
+    // Setup 建一个干净的项目：所有文件都在快照里。返回 Source 与项目根物理路径。
+    Setup func(t *testing.T) (source.Source, string)
+    // Copy 复制成另一个副本（git 必须走 file:// 克隆，见 §4.1；dir 用 cp -r）。
+    Copy func(t *testing.T, root string) (source.Source, string)
+    // Edit 改一个被跟踪文件的内容（工作区）。
+    Edit func(t *testing.T, root, relPath, content string)
+    // Commit 提交一次（HEAD 前移）。nil = 该 backend 没有"提交"概念（dir）。
+    Commit func(t *testing.T, root, msg string)
+}
+
+func RunContract(t *testing.T, f Factory)
+```
 
 | 契约 | 断言 |
 |---|---|
-| `Snapshot().ID` 稳定 | `Identify()` 连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
-| `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0） |
-| `Changed()` 正确 | 改一个文件 → 非空且精确；改回 → 空；复制目录后 → 空 |
-| `CoveredBy()` 的语义**按 backend 分别断言** | **git/svn：改了文件但没提交 → 仍为 true**（不碰工作区，这条是门禁无死锁的契约保证）<br>**dir：改了文件 → 为 false**（没有"提交"概念，`CoveredBy` 等价于 `Changed`） |
-| `Read()` 与 `Files()` 对齐 | 每个 `Files()` 返回的路径都能 `Read()` 成功 |
-| **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作 |
+| `Identify()` 稳定 | 连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
+| `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0）；每个 `FileMeta.Size` 与 `os.Stat` 相符 |
+| **摘要与内容同构** | 同内容 → 同摘要；改内容 → 摘要变；改回 → 摘要回到原值。**不需要知道用的是 sha1 还是 sha256**，但足以证伪"摘要其实是 mtime / 随机数" |
+| `Changed()` 正确 | 改一个文件 → 非空且精确（只含该文件）；改回 → 空；复制目录后 → 空 |
+| `CoveredBy(idx, covered)` 的语义**按 backend 分别断言** | **git/svn：改了文件但没提交 → 仍为 true**（不碰工作区，这条是门禁无死锁的契约保证）；**提交一次后 → false**<br>**dir：改了文件 → 为 false**（没有"提交"概念，`CoveredBy` 等价于 `Changed`）<br>**共同**：`covered` 之外的文件变化**不影响**结果（§9.1.4） |
+| `Read()` 与 `Files()` 对齐 | 每个 `Files()` 返回的路径都能 `Read()` 成功，且内容与工作区文件**逐字节相同** |
+| **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作（`Kind() == dir`，其余契约照跑） |
+
+> **`covered` 参数在契约里怎么给**：套件自己用 `Files(ctx, "")` 求出当前集合再传进去。
+> 这样这条契约测的是"谓词在集合内求值"，而不是"实现有没有把集合写死"。
+
+> **`Read()` 的对照物是工作区**：干净副本上 `Read(Identify(), p)` 必须等于 `os.ReadFile(root/p)`。
+> 一条断言同时证伪"读错版本"和"读错文件"。
 
 > **`dir` backend 的契约测试同时是 I7′ 的验证场**：把项目目录 `cp -r` 到别处，
 > `Identify()` 必须算出相同的值。这是"索引跟着项目走"能否成立的根本。
@@ -135,21 +164,23 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 **垂直切片，不是水平切片**：一个测试 → 一份实现 → 下一片。
 不做"先把测试全写完再写实现"——那验证的是想象出来的行为。
 
-**下表 12 个切片**全部属于 **M1**（确定性层 + 三个只读子命令）。
+**下表 13 个切片**全部属于 **M1**（确定性层 + 三个只读子命令）。
 M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片在 M2 开工时另立。
+
+> 状态：✅ 完成 ｜ 🟡 部分（括号里写明缺什么）｜ ⬜ 未开始。
 
 | # | 切片 | 交付 | M | 状态 |
 |---|---|---|---|---|
-| 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记（v3），区分"无标记"与"标记损坏" | M1 | ✅ 已完成（含 v3/backend 校验，100% 覆盖） |
-| 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m` | M1 | ⬜ |
+| 1 | `ParseMarker` | 从 `INDEX.md` 解析机器标记（v4），区分"无标记"与"标记损坏" | M1 | ✅ 已完成（含 v4/backend/`cov` 校验，100% 覆盖） |
+| 2 | `FormatMarker` + round-trip | 序列化；断言 `Parse(Format(m)) == m`；**非法标记拒绝序列化**（写不出一个不能断言的标记） | M1 | ✅ 已完成 |
 | 3 | `ParseEntries` / `FormatEntries` | 条目读写（**含每条目摘要**，§3.3） | M1 | ⬜ |
-| 4 | `source.Snapshot()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | M1 | ⬜ |
+| 4 | `source.Identify()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | M1 | ✅ 契约测试已立住（git 全绿，含 `rev` 语义、含空格/中文路径语料、子目录与 worktree 集成） |
 | 5 | `drift.Classify` | §9.2 的六种状态 | M1 | ⬜ |
-| 6 | `source.Changed(snap)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | M1 | ⬜ |
+| 6 | `source.Changed(idx)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | M1 | 🟡 契约已覆盖（含未跟踪、改回归零）；**`cat-file` 探活与 racy 冷路径未做** |
 | 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | M1 | ⬜ |
 | 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | M1 | ⬜ |
-| 6d | `source.CoveredBy(snap)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：等价于 Changed | M1 | ⬜ |
-| 6e | `source.Read(snap, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | ⬜ |
+| 6d | `source.CoveredBy(idx, covered)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：集合内摘要比对 | M1 | 🟡 契约已覆盖（含「没提交仍为 true」与集合外变化不影响）；dir 待 M1.5 |
+| 6e | `source.Read(rev, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | 🟡 契约已覆盖 git；dir/svn 待 M1.5 / M3 |
 | 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ⬜ |
 | 8 | `idx read` | 新鲜度先于内容输出 | M1 | ⬜ |
 | 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ⬜ |
