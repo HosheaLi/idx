@@ -127,7 +127,7 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
   会掩盖"标记里存了不被任何 commit 引用的 oid"这类缺陷）
 - `git gc --prune=now` 之后 `idx status` 依然工作
 - **`src_id` 不在本地**（`git clone --depth=1`，或 **amend·rebase 后 gc**）→
-  报 `UNVERIFIABLE`，提示 `idx sync` 重建；**exit 2（不是 exit 1）**，
+  报 `UNVERIFIABLE`，提示 `idx build` 重建；**exit 2（不是 exit 1）**，
   不崩溃、不谎报 CLEAN、**门禁放行**
 - **规模边界**：以上按 2000–6,616 文件定义。10 万文件级**未测**；
   monorepo 分片 / `--scope` 策略**尚未设计**，不在本版承诺范围内
@@ -174,7 +174,8 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - **门禁用"覆盖谓词"（提交↔提交），不得用"工作区谓词"**：
   `git diff --quiet <src_id> HEAD -- <覆盖集合> ':(exclude)INDEX.md'`。
   ⚠️ 这是**语义**公式，不是可照抄的命令行：`git diff` 不支持 `--pathspec-from-file`
-  （实测 exit 129，Apple Git 2.54），而 6,616 个 pathspec 又会逼近 ARG_MAX。
+  （实测 exit 129，Apple Git 2.54）；逐路径拼 argv 则按路径样本推算 6,616 个约 400–550KB，
+  而 macOS `ARG_MAX` 实测 1MiB——**能过但余量不到一半，10 万文件级必超**。
   实现是两段式——`--quiet` 快路径，有差异才 `--name-only` + 客户端与覆盖集合求交
   （见 [ARCHITECTURE §3.0](ARCHITECTURE.md)）。**语义不变：谓词只在覆盖集合内求值。**
   用工作区谓词会**死锁**：pre-commit 触发时工作区必然领先 `src_id`，而 `idx sync`
@@ -367,7 +368,7 @@ Go 的代价（字符串处理更啰嗦、无 REPL）在 M1 规模（~400 行）
 | `INDEX.md` 不存在 | `status` 报 `未建立索引`；`verify` **放行**（见 R8）；`read` 报 `未建立索引` 并提示 `idx build` | `status` 3 / `verify` 0 / `read` 2 |
 | `read` 请求的路径不在项目中 | **先预检全部路径再输出**；任一不合法即报错退出，**一个字节的条目都不输出** | 2 |
 | `INDEX.md` 标记损坏 | 报 `标记损坏`，**不退化成"无标记"** | 2 |
-| `src_id` 不在本地（浅克隆 / **amend·rebase 后 gc**） | 报 `UNVERIFIABLE`，提示 `idx sync` 重建；**`verify` 放行并警告** | 2 |
+| `src_id` 不在本地（浅克隆 / **amend·rebase 后 gc**） | 报 `UNVERIFIABLE`，提示 `idx build` 重建（`src_id` 没了就无从 diff，只能全量重建；`sync` 是增量路径，用不上）；**`verify` 放行并警告** | 2 |
 | 覆盖集合为空 | 报 `覆盖集合为空`，不写空索引 | 2 |
 | 无权限读文件 / 读目录 | 跳过该文件并计入 `rejected.tsv`，其余继续 | 0 |
 | 模型：无 key / 认证失败 | 不写标记，打印配置指引 | 3 |

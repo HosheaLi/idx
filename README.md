@@ -72,7 +72,7 @@ gofmt -l .               # 格式检查
 
 | backend | 需要什么 | 状态 |
 |---|---|---|
-| `git` | `git` ≥ 2.30 | ✅ 已实现（契约测试已立住） |
+| `git` | `git` ≥ 2.30 | 🟡 接缝 + 契约测试已立住；`Changed` 的 `cat-file -e` 探活与 racy 冷路径见 [TESTING §5](TESTING.md) 切片 6 |
 | `dir`（**无版本控制**） | **零外部依赖** | 排 **M1.5**（与 `idx build` 的最小写入路径同批） |
 | `svn` | `svn` CLI | 排 **M3** |
 

@@ -34,7 +34,7 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 | # | Seam | 形态 | 测试类型 | 为什么是它 |
 |---|---|---|---|---|
 | **S1** | `internal/indexfile` | **纯函数**：文本进、结构出 | Unit | `INDEX.md` 的格式契约；漂移检测与闸门都依赖它 |
-| **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, verifiable bool) → Report` | Unit | 漂移**分类规则**（§9.2 六种状态）。backend 的输出作为参数传入，因此不需要真仓库 |
+| **S2** | `internal/drift` | **纯函数**：`(indexed, coverage, changed []string, verifiable bool) → Report` | Unit | 漂移**分类规则**（§9.2 六种状态）。backend 的输出作为参数传入，因此不需要真仓库。<br>⚠️ **标记自洽性前置门不在这个签名里**（`cov`/`model` 不符 → `OVERDUE`）：它问的是"集合还作不作数"，由调用方在 `Classify` 之前完成（ARCHITECTURE §9.2） |
 | **S3** | `internal/entry` 闸门 | **纯函数**：`(path, f string, ss []S, src []byte) → []Violation` | Unit | 三条机械闸门；纯判定，零 IO。**`path` 是必需的**——G2③ 要拿文件基名判断"主类型名"，早先漏了它，那条闸门按签名根本写不出来 |
 | **S4** | `internal/source` | **接口** `Source`（§3.0）：`Kind/Identify/Files/Changed/CoveredBy/Read` | Contract + Integration | 三个 backend 共用一套契约测试（套件在 `internal/source/sourcetest`）。**契约测试是这里的重点**——它保证 git/svn/dir 语义一致 |
 | **S4′** | 同上，`dir` backend | 无 VCS 目录 | Integration | **零外部依赖**，是三个 backend 里最容易测的；也是"复制到另一台机器仍可判定"（I7′）的验证场 |
@@ -82,16 +82,21 @@ Verify   gofmt → go vet → go test ./... -cover →（改了依赖则 go mod 
 ```go
 // Factory 把"怎么造一个项目"与"契约是什么"分开。
 type Factory struct {
-    Name string
     Kind source.Kind
-    // Setup 建一个干净的项目：所有文件都在快照里。返回 Source 与项目根物理路径。
+    // Setup 建一个干净的项目：语料 = Fixture()，外加一条符号链接 FileLink。
+    // 返回 Source 与项目根**物理路径**（符号链接已解析）。
     Setup func(t *testing.T) (source.Source, string)
     // Copy 复制成另一个副本（git 必须走 file:// 克隆，见 §4.1；dir 用 cp -r）。
     Copy func(t *testing.T, root string) (source.Source, string)
-    // Edit 改一个被跟踪文件的内容（工作区）。
+    // Edit 写一个文件的内容，只动工作区、不提交。
+    // 已跟踪的会变"已改"，不存在的会变"未跟踪的新文件"——契约两条都要用。
     Edit func(t *testing.T, root, relPath, content string)
     // Commit 提交一次（HEAD 前移）。nil = 该 backend 没有"提交"概念（dir）。
     Commit func(t *testing.T, root, msg string)
+    // AddGitlink 造一个 submodule 条目（gitlink）并提交，返回它的路径。
+    // nil = 没有这个概念（dir）。**只被"符号链接与 gitlink"那条契约调用**：
+    // 留在 Setup 里会让工作区相对快照永久非空，污染「干净状态 Changed 为空」一串断言。
+    AddGitlink func(t *testing.T, root string) string
 }
 
 func RunContract(t *testing.T, f Factory)
@@ -100,18 +105,25 @@ func RunContract(t *testing.T, f Factory)
 | 契约 | 断言 |
 |---|---|
 | `Identify()` 稳定 | 连算 100 次相同；**换一个副本再算，仍然相同**（I7′） |
-| `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0）；每个 `FileMeta.Size` 与 `os.Stat` 相符 |
+| `Files()` 一致 | 与文件系统遍历的结果集合相等（git 下已验证过 A−B=0、B−A=0）；每个 `FileMeta.Size` 与 **`os.Lstat`** 相符（不是 `os.Stat`——那会跟随符号链接） |
 | **摘要与内容同构** | 同内容 → 同摘要；改内容 → 摘要变；改回 → 摘要回到原值。**不需要知道用的是 sha1 还是 sha256**，但足以证伪"摘要其实是 mtime / 随机数" |
 | `Changed()` 正确 | 改一个文件 → 非空且精确（只含该文件）；改回 → 空；复制目录后 → 空 |
 | `CoveredBy(idx, covered)` 的语义**按 backend 分别断言** | **git/svn：改了文件但没提交 → 仍为 true**（不碰工作区，这条是门禁无死锁的契约保证）；**提交一次后 → false**<br>**dir：改了文件 → 为 false**（没有"提交"概念，`CoveredBy` 等价于 `Changed`）<br>**共同**：`covered` 之外的文件变化**不影响**结果（§9.1.4） |
 | `Read()` 与 `Files()` 对齐 | 每个 `Files()` 返回的路径都能 `Read()` 成功，且内容与工作区文件**逐字节相同** |
+| **符号链接** | 必须收录（它是被跟踪的文件）；`Size` 与 `os.Lstat` 相符；`Read` 返回**链接目标本身**（blob 语义），与 `os.Readlink` 一致 |
+| **gitlink（submodule）** | 必须**排除**：内容不在本仓库，`Read` 必定失败。（`AddGitlink` 为 nil 时不做这条断言） |
+| **错误语义** | `covered` 为空 → 报错（那是"无法判定"，不是"没有漂移"，PRD §8 的 exit 2）；`src_id` 为空 → `Changed`/`CoveredBy` 都报错；**已取消的 ctx → 五个方法全部报错**（它们跑在 pre-commit 的提交路径上） |
 | **无 VCS 目录不报错** | `dir` backend 在没有任何版本控制元数据的目录上正常工作（`Kind() == dir`，其余契约照跑） |
 
 > **`covered` 参数在契约里怎么给**：套件自己用 `Files(ctx, "")` 求出当前集合再传进去。
 > 这样这条契约测的是"谓词在集合内求值"，而不是"实现有没有把集合写死"。
 
 > **`Read()` 的对照物是工作区**：干净副本上 `Read(Identify(), p)` 必须等于 `os.ReadFile(root/p)`。
-> 一条断言同时证伪"读错版本"和"读错文件"。
+> 一条断言同时证伪"读错版本"和"读错文件"。（符号链接是例外，它的内容语义由上面那条单独断言。）
+
+> ⚠️ **夹具不许替实现兜底。** 实测过一个真实的遮蔽：夹具在临时仓库里设了
+> `core.quotepath=false`，于是把实现里的 `-c core.quotepath=false` 删掉，契约**照样全绿**。
+> 现在夹具刻意把这个值设成相反的 `true`——实现必须自己带对参数，且测试不依赖跑测试那台机器的全局配置。
 
 > **`dir` backend 的契约测试同时是 I7′ 的验证场**：把项目目录 `cp -r` 到别处，
 > `Identify()` 必须算出相同的值。这是"索引跟着项目走"能否成立的根本。
@@ -132,8 +144,12 @@ func newTestRepo(t *testing.T) string
 dir, err := filepath.EvalSymlinks(t.TempDir())
 ```
 
-夹具里统一设 `core.quotepath=false`：否则非 ASCII 路径会被 git 转义成 `\345\233\276...`，
-而我们的语料里有中文文件名。这条也是在实测中发现的。
+夹具里**统一设 `core.quotepath=true`（与实现所需的值相反）**。这条是实测出来的：
+设成 `false` 会把「实现忘了处理路径转义」这件事**遮住**——把实现里的防护删掉，契约照样全绿。
+设成 `true` 还让结果不依赖跑测试那台机器的全局 git 配置（用户完全可能全局设了 `false`）。
+
+> 承重的是实现侧的 `-z`：它抑制**全部**转义（引号、反斜杠、控制字符、非 ASCII 全不转），
+> `-c core.quotepath=false` 只是兜底。实测记录见 [ARCHITECTURE §9.1.0](ARCHITECTURE.md)。
 
 **⚠️ 克隆测试必须用 `file://`，不能用 `--local`（默认的本地路径克隆）。**
 `--local` 硬链源仓库的**全部**对象，包括不被任何 ref 引用的不可达对象——

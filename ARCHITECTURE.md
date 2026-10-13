@@ -171,6 +171,21 @@ F: 封装 Redis 连接池与键前缀约定
 - `cov` 不符 → `OVERDUE`，exit 2。**门禁只在 exit 1 阻断**，所以这不卡提交；
   但 M1 阶段还没有 `idx build`，出路是把 `.idx.toml` 改回去（M1.5 起有 build）
 
+#### 无法判定时的 stdout / stderr 分工
+
+下面四种情形**没有** `CLEAN`/`STALE` 可言（PRD §8 已各自定义了 exit 2）。
+统一规则：**stdout 为空，提示写 stderr**。
+
+| 情形 | stderr 首行 |
+|---|---|
+| `src_kind` 与现场探测不符 | `backend 不符：索引为 git，现场探测为 dir` |
+| 标记损坏 / 版本不认识（v2 / v3） | `标记损坏` |
+| `INDEX.md` 不存在或没有标记 | `未建立索引` |
+| 覆盖集合为空 | `覆盖集合为空` |
+
+> 这样分工是为了让 E2E 有一条干净的断言：**stdout 非空时，第一行必然匹配
+> `^(CLEAN|STALE|UNVERIFIABLE|OVERDUE)`**。把提示混进 stdout 就没法这么断言了。
+
 ## 2. 状态布局
 
 ```
@@ -303,6 +318,26 @@ cov = sha256(所有规范化规则行，按字典序排序并去重，每行以 
     preset:<预设名>   每个启用的预设一行
 ```
 
+**内置默认集必须逐行列全**，否则两个实现者会算出不同的指纹——那就等于让实现定义规格：
+
+```
+ext:c  ext:cpp  ext:css  ext:ftl  ext:h  ext:html  ext:java  ext:js  ext:json
+ext:jsp  ext:jsx  ext:kt  ext:md  ext:properties  ext:py  ext:rb  ext:rs
+ext:scss  ext:sql  ext:swift  ext:toml  ext:ts  ext:tsx  ext:xml  ext:yaml  ext:yml
+max:262144
+rule:*.min.css   rule:*.min.js
+rule:.claude/    rule:.cursor/   rule:.dart_tool/   rule:.git/    rule:.hg/
+rule:.idx.toml   rule:.qoder/    rule:.svn/         rule:<state-dir>/
+rule:DerivedData/  rule:INDEX.md
+rule:bower_components/  rule:build/  rule:dist/  rule:node_modules/
+rule:target/  rule:third_party/  rule:vendor/
+```
+
+> ⚠️ **状态目录那条用逻辑名 `rule:<state-dir>/`，不写物理路径。**
+> git 下它是 `<git-dir>/idx/`，worktree 里还带 worktree 名——那个路径
+> **在别的副本上算不出来**，写进 `cov` 就直接违反 I7′。
+> 同理，规则行里**绝不能出现绝对路径或任何本机事实**。
+
 它满足 I7′：规则来自 `.idx.toml` 与二进制内置默认，**任何副本上都能独立重算**。
 
 **为什么需要它**：标记里 `model`/`prompt` 变了要判"整份索引过期"，`cov` 是同一类判据——
@@ -428,8 +463,11 @@ type Source interface {
 > **签名表达不出的语义，实现时一定会以某种错误的形式被塞进去。**
 >
 > ⚠️ **`covered` 不能直接当 git 的 pathspec 传**（虽然 R8 的公式看着就是那个形状）：
-> `git diff` **不支持** `--pathspec-from-file`（实测 exit 129，Apple Git 2.54），
-> 而 6,616 个路径拼成命令行约 200KB，逼近 macOS 的 ARG_MAX（256KB）。
+> `git diff` **不支持** `--pathspec-from-file`（实测 exit 129，Apple Git 2.54）。
+> 逐路径拼进 argv 则在规模上不可控：[08](docs/research/08-真实工程实测.md) 的归档路径样本
+> 均值 **63–83 字节/路径**，据此推算 6,616 个路径约 **400–550KB**；
+> macOS 的 `getconf ARG_MAX` 实测 **1MiB**（argv 到 800KB 仍可用、1000KB 才 `E2BIG`）
+> ——**能过，但余量不到一半，10 万文件级必然超出**。
 > 实现走两段式：先 `git diff --quiet <id> HEAD`（无差异即返回，9.4ms、不随规模变），
 > 有差异才 `git diff --name-only <id> HEAD`，在**客户端**与 `covered` 求交。
 > 分批传 pathspec 会把 1 次子进程变成十几次，恰好毁掉这条路唯一的优点。
@@ -594,11 +632,11 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 ### 3.4 两个谓词，两个消费者——绝不能混用
 
 ```
-覆盖谓词   Source.CoveredBy(snap, covered)   —— **不碰工作区**
+覆盖谓词   Source.CoveredBy(idx, covered)    —— **不碰工作区**
            ├─ 消费者：门禁 idx verify（+ idx status 的 L1）
            └─ 问的是：索引覆盖到"最后一次提交/快照"了吗？
 
-工作区谓词  Source.Changed(snap)             —— 含未提交改动
+工作区谓词  Source.Changed(idx)              —— 含未提交改动
            ├─ 消费者：idx status --worktree、**idx read 的局部比对**（§1.1）
            └─ 问的是：索引相对当前工作区差多少？
 ```
@@ -678,11 +716,12 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 三个实现要点：
 
 - **用内容比对，不用提交列表比对**——后者在"改了又改回"时误报
-- `git` 必须带 `-c core.quotepath=false`，否则非 ASCII 路径被转义成
-  `\345\233\276...`（真实工程里恰好有中文文件名）
+- **路径类输出必须走 `-z`**。`-c core.quotepath=false` 只挡得住非 ASCII 那一半：
+  实测它挡不住引号与反斜杠，而 `-z` 模式下**一切都不转义**。拿到假路径的后果是
+  `Read` 必定失败、覆盖集合里多个永远 `MISSING` 的幽灵（完整实测见 §9.1.0）
 - **标识可能不在本地**（`git clone --depth=1`，或 **`git commit --amend` 后 gc**）。
   先用 `git cat-file -e <sha>^{commit}` 探活，缺失时输出 `UNVERIFIABLE`
-  并提示 `请运行 idx sync 重建索引`。
+  并提示 `请运行 idx build 重建索引`——`src_id` 没了就无从 diff，只能全量重建。
 
   > ⚠️ **主因不是浅克隆，是 amend / rebase。** 实测：一次普通的
   > `git commit --amend -m "改个提交信息"` 就让基线提交不被任何 ref 引用，
@@ -717,7 +756,7 @@ S?: Redis key 前缀改动会同时影响 api/middleware.go 的登出逻辑 @key
 | `src_kind` | `"git"` / `"svn"` / `"dir"`——决定 `src_id` 与每条目摘要怎么解释 |
 | `src_id` | **漂移检测的唯一依据**（见 §3）；同时是防线①——读取方拿它跟当前状态一比就知道要不要细查，**不需要 idx 二进制** |
 | `cov` | **覆盖规则指纹**（§2.2）：12 hex，规则变了整份索引的集合语义就变了，判 `OVERDUE` 要求重建 |
-| `model` / `prompt` | 换模型或改 prompt 后整份索引判为过期（§1.1 的 `OVERDUE`），无需额外状态 |
+| `model` / `prompt` | **可省略**：省略 = 这份索引不是模型生成的（M1 的骨架阶段就是这样）。换模型或改 prompt 后整份索引判为过期（§1.1 的 `OVERDUE`）；**标记里没有这个字段时该维度不参与判定**（没有可比的旧值） |
 
 > `v2` 的字段名是 `src_id`。改成 `src_kind` + `src_id` 是
 > [ADR-0003](docs/adr/0003-VCS-无关化.md) 的直接结果：无 VCS 时没有"commit"可言。
@@ -996,7 +1035,7 @@ sync 结束，进程退出，内存归还
 | 体积上限 | 单文件 ≤256 KB —— **直接取 `ls-tree -l` 的第 4 列，省掉逐文件 `stat`**。实测 `ls-tree -r` 14.6ms vs `-r -l` 18.7ms：**`-l` 本身要 +4.1ms**（按偏移读对象头），不是零成本 |
 | 后缀白名单 | 代码 + 配置 + 文档。默认：`go py ts tsx js jsx java kt rs rb c h cpp swift md toml yaml yml json xml properties html css scss sql jsp ftl` |
 | 压缩产物 | **`*.min.js` / `*.min.css` 一律排除**——后缀白名单挡不住它们，它们是合法的 `.js` |
-| 路径排除（内置） | `.git` `.svn` `.hg` 等 VCS · `node_modules` `vendor` `bower_components` `third_party` 等**约定俗成的外部依赖目录** · `target` `build` `dist` `DerivedData` `.dart_tool` 等构建产物目录 · `.claude` `.qoder` `.cursor` 等 **agent 工作目录** · `INDEX.md` 自身 |
+| 路径排除（内置） | VCS 元数据目录（`.git/` `.svn/` `.hg/`）· 约定俗成的外部依赖目录（`node_modules/` `vendor/` `bower_components/` `third_party/`）· 构建产物目录（`target/` `build/` `dist/` `DerivedData/` `.dart_tool/`）· agent 工作目录（`.claude/` `.qoder/` `.cursor/`）· **索引与配置自身**（`INDEX.md` `.idx.toml`）。<br>写成 §2.2 的两种合法形态（目录以 `/` 结尾、基名 glob 不含 `/`），**不是散文描述**——`cov` 的指纹直接由这些行算出 |
 | 路径排除（内置之二） | **`<状态目录>`**（`.git/idx/`、`.svn/idx/`、`<root>/.idx/`）——**必须排除，否则写状态就改变清单 → 自漂移**。现在只靠 `.tsv`/`lock` 恰好不在后缀白名单，一旦状态目录里出现 `.json` 就会出事 |
 | 路径排除（用户） | `<root>/.idx.toml` 的 `exclude` 表（追加，不可减；语义见 §2.2） |
 | 路径排除（可选预设） | `preset = "vendor-libs"` —— 按**库名目录**排除（`jquery/` `spreadJs/` `codemirror/`…）。**默认不开**：它是启发式，会误杀含库名的自有代码（见 §9.1.1） |
@@ -1032,7 +1071,8 @@ sync 结束，进程退出，内存归还
 | metadata 与 path 之间是 **TAB**，metadata 内部是空格 | 用 `awk '{print $5}'` 取路径时，`name with space.go` 被截成 `name` → **必须按 `\t` 切** |
 | **gitlink（submodule，mode 160000）的第 4 列是 `-`** | 直接 `strconv.Atoi` 会失败。必须先判 mode：只对 `100644`/`100755`/`120000` 取体积 |
 | `ls-tree -r` **不递归进 submodule** | submodule 内部的文件不在覆盖集合里。这是有意的（submodule 是独立仓库），但要写进文档 |
-| 非 ASCII / 特殊字符路径 | 必须带 `-c core.quotepath=false`，否则被转义成 `\345\233\276...` |
+| **非 ASCII / 特殊字符路径** | **必须用 `-z`**。实测：不带 `-z` 时 `中文.go` 输出成 `"\344\270\255\346\226\207.go"`、`qu"ote.go` 输出成 `"qu\"ote.go"`——`-c core.quotepath=false` 只关得掉**非 ASCII** 那一半，引号 / 反斜杠 / 控制字符照转。而 `-z` 模式下**一律不转义**（实测两种字符都原样） |
+| `-z` 与 `-l` 可同用 | `ls-tree -r -l -z` 有效：条目内部仍是 `meta<TAB>path`，只是条目之间从 `\n` 变 `\0`——解析代码不用改，只是别再用引号包 path（`Read` 会因此 `fatal: path does not exist`） |
 
 > 正确解析：`meta, path, _ := strings.Cut(line, "\t")`，再 `strings.Fields(meta)`。
 
@@ -1156,16 +1196,22 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 > 用户改白名单/排除表后同样走这条路径——所以 §9.1.2 说的"规则变更将影响 N 个文件"
 > 不是提示，而是这条重算的直接输出。
 
-#### 9.1.3.1 新鲜度分两级，默认不碰工作区
+#### 9.1.3.1 新鲜度分三级，默认不做**全量**工作区扫描
 
 完整推导与四个选项的对比见 [ADR-0002](docs/adr/0002-工作区谓词与-racy-git.md)。结论：
 
-| 级别 | 问什么 | 机制 | 成本 |
-|---|---|---|---|
-| **L1（默认）** | 索引覆盖到当前状态了吗？ | git：覆盖谓词（提交↔提交）<br>dir：摘要全量比对 | git **9.5ms**，不随规模变<br>dir 122ms 热 / 324ms 冷 |
-| **L2（`--worktree`）** | 工作区自索引以来改了什么？ | 自建 stat 缓存 + 每条目摘要（§3.2 §3.3） | **122ms 热 / 324ms 冷** |
+| 级别 | 问什么 | 机制 | 谁用 | 成本 |
+|---|---|---|---|---|
+| **L1（所有只读命令的默认）** | 索引覆盖到当前状态了吗？ | git：覆盖谓词（提交↔提交）<br>dir：摘要全量比对 | `status` `verify` **`read`** | git **9.5ms**，不随规模变<br>dir 122ms 热 / 324ms 冷 |
+| **L1′（`read` 额外做的）** | **我正要读的这几个文件**变了吗？ | 只对被请求的路径比对工作区摘要——不遍历、不建缓存、不碰别的文件 | 只有 `read` | 微秒级 |
+| **L2（`--worktree`）** | 工作区自索引以来改了什么？ | 自建 stat 缓存 + 每条目摘要（§3.2 §3.3） | 只有 `status --worktree` | **122ms 热 / 324ms 冷** |
 
 **门禁只走 L1。** L2 是信息性的，默认不做。
+
+> **`read` 为什么多一个 L1′**：PRD §7 判据 3 要求「任何时刻的陈旧都能在**读取时**看到」，
+> 而"改了文件还没提交"这种陈旧只有工作区谓词看得见。全量 L2 太贵（122ms 起），
+> 但 `read` 只关心被请求的那几个路径——把这个谓词**局部化**，就既保留了意图又去掉了成本。
+> 完整契约（谓词、逐字节 stdout、exit code）见 §1.1。
 
 > **为什么 L2 不用 `git update-index --refresh`**（它能把 447ms 变成 17.9ms）：
 > 那要写 `.git/index`，违反 I9（只读）。详见 §3.2 与 ADR-0002。
@@ -1186,6 +1232,24 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 也是 §2.2 要求它随项目版本化的原因。
 
 ### 9.2 六种状态
+
+**先过一道「标记自洽性」前置门，再算这六种状态。** 它不属于这六种里的任何一种：
+它问的不是"集合里发生了什么"，而是"**这份索引还作不作数**"。
+
+| 前置检查 | 不过时 | exit |
+|---|---|---|
+| 标记损坏 / 版本不认识（v2 / v3） | `标记损坏` | 2 |
+| `src_kind` 与现场探测不符 | `backend 不符` | 2 |
+| `cov` 与当前覆盖规则指纹不符，或 `model`/`prompt` 与当前配置不符 | `OVERDUE`（§2.2） | 2 |
+| `src_id` 无法在本副本上重算 | `UNVERIFIABLE` | 2 |
+
+前置门不过就**不进入**下面的集合运算：集合的语义基础已经变了，
+继续算出来的 `MISSING`/`ORPHAN` 只会把读者指向错误的原因。
+
+> 它落在 `drift.Classify` **之外**：那个纯函数的签名
+> `(indexed, coverage, changed []string, verifiable bool) → Report` 描述的是
+> "集合内发生了什么"，而"集合本身还作不作数"是另一层的问题（[TESTING §2](TESTING.md)）。
+> `read`（§1.1）用的是同一道门，所以两处的 `OVERDUE`/`UNVERIFIABLE` 文案必须一致。
 
 `status` 报的是**六个互不相同的集合运算结果**（零模型、零网络）：
 
