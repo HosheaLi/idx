@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -188,18 +189,84 @@ func (r *Repo) Changed(ctx context.Context, idx source.Indexed) ([]string, error
 		return nil, fmt.Errorf("枚举未跟踪文件失败: %w", err)
 	}
 
-	seen := map[string]bool{}
-	var paths []string
-	for _, out := range [][]byte{tracked, untracked} {
-		for _, p := range splitNUL(out) {
-			if !seen[p] {
-				seen[p] = true
-				paths = append(paths, p)
-			}
-		}
+	return dedupSorted(tracked, untracked), nil
+}
+
+// StateDir 返回 per-worktree 的状态目录 `<git-dir>/idx`（§2.1）。
+//
+// 它**不创建目录**：status / read 是只读命令，算一个路径不该在仓库里留下东西
+// （D9 只允许写 stat.tsv 这个缓存，而写它的人负责建目录）。
+//
+// 用 gitDir 而不是拼接 `<root>/.git`：worktree 与 submodule 里 `.git` 是一个
+// **文件**（内容是 `gitdir: …`），拼接会得到 `mkdir: .git: Not a directory`（实测）。
+func (r *Repo) StateDir() string { return filepath.Join(r.gitDir, "idx") }
+
+// ChangedBetween 返回两个提交之间变化的路径（提交↔提交，**不碰工作区**）。
+//
+// 它是 status 的 **L1 判据**（§9.1.3.1），成本 9.4ms 且不随规模变。
+// 排序、去重，因为上游要逐行断言（E2E）。
+//
+// 两个错误分支都是承重的：
+//
+//   - 空 rev 必须报错。`git diff <from>`（只给一个 rev）比的是 from↔**工作区**——
+//     那正是切片 6 禁用的工作区谓词。放行空参数 = 让这个谓词静默变形，
+//     而门禁接上它就是死锁（§3.4）。
+//   - 不存在的 rev 交给 git 报错，**绝不返回空清单**：空清单在上游的意思是
+//     「没有漂移」，而这里的意思是「无法比对」；两者混淆就是一次静默的 CLEAN。
+func (r *Repo) ChangedBetween(ctx context.Context, from, to string) ([]string, error) {
+	if from == "" || to == "" {
+		return nil, fmt.Errorf(
+			"比对两个提交需要两个 rev（from=%q, to=%q）：只给一个会退化成与工作区比对", from, to)
 	}
-	sort.Strings(paths)
-	return paths, nil
+	// `-z`：路径按 NUL 分隔、不做任何转义（包注释）。
+	// `--end-of-options`：rev 来自 INDEX.md 的标记，是外部输入；它若以 `-` 开头，
+	// 不加这个就会被 git 当成选项解析。git ≥ 2.24 支持，项目本就要求 ≥ 2.30。
+	out, _, err := execGit(ctx, r.root,
+		"diff", "--name-only", "-z", "--end-of-options", from, to)
+	if err != nil {
+		return nil, fmt.Errorf("比对 %s 与 %s 失败: %w", from, to, err)
+	}
+	return dedupSorted(out), nil
+}
+
+// HasCommit 报告 id 是否是**本副本上**可用的提交——即 src_id 能不能重算（§3.7）。
+//
+// 缺失 → (false, nil)，调用方据此报 UNVERIFIABLE（exit 2 **放行**）；
+// 其他失败（git 不可用 / ctx 取消）→ error。把两者混起来，就是让一次
+// `git commit --amend` 把用户挡在提交之外。
+//
+// 探活用 `rev-parse --verify --quiet <id>^{commit}`，**不是**冻结文档点名的
+// `cat-file -e`。实测（Apple Git 2.54，本机）：
+//
+//	git cat-file -e <缺失对象>^{commit}   →  exit **128** + "fatal: Not a valid object name"
+//	git cat-file -e <blob>^{commit}       →  exit **128** + "expected commit type"
+//	git rev-parse --verify --quiet <上述>  →  exit **1**、无输出
+//
+// 也就是说本机 git 上 `cat-file -e` 根本不返回文档化的 exit 1，按退出码无法把
+// 「对象不在本副本」与「git 故障」分开；而按错误文案判定会被 locale 带偏
+// （git 的 fatal 文案走 gettext）。`--verify --quiet` 恰是 git 给脚本准备的探活
+// 原语，语义与冻结要求逐条一致：存在且能剥成 commit → exit 0（+ oid）；
+// 缺失 / 非提交 / 非法 id → exit 1 且无输出；其余为非 1 的真实故障。
+// 只跑一条子进程，不解析任何文案。
+func (r *Repo) HasCommit(ctx context.Context, id string) (bool, error) {
+	// 空 id 必须报错：空串会让 git 去解释一个空 rev，而调用方会把它误读成
+	// 「这个 src_id 不可验」——实际是标记缺少 src_id，两件事的修法不同。
+	if id == "" {
+		return false, errors.New("提交 id 为空，无法探活（标记缺少 src_id？）")
+	}
+
+	_, code, err := execGit(ctx, r.root,
+		"rev-parse", "--verify", "--quiet", "--end-of-options", id+"^{commit}")
+	switch {
+	case err == nil:
+		return true, nil
+	case code == 1:
+		// git 明确回答「这个 id 在本副本上不是提交」——这是正常结论，不是错误。
+		return false, nil
+	default:
+		// code == -1（进程没正常退出：启动失败/被 ctx 打断）或非 1 的退出码。
+		return false, fmt.Errorf("探活 %s 失败: %w", id, err)
+	}
 }
 
 // CoveredBy 报告记录的快照是否覆盖 HEAD——**门禁用的谓词**。
@@ -234,7 +301,10 @@ func (r *Repo) CoveredBy(ctx context.Context, idx source.Indexed, covered []stri
 		return false, fmt.Errorf("比对 %s 与 HEAD 失败: %w", idx.ID, err)
 	}
 
-	diffOut, _, err := execGit(ctx, r.root, "diff", "--name-only", "-z", idx.ID, "HEAD")
+	// 慢路径复用 ChangedBetween（同一份「提交↔提交」语义只有一处）。
+	// ⚠️ 上面的 `diff --quiet` 快路径**必须先跑**：慢路径要付一次完整 diff 的代价，
+	// 而快路径实测 9.4ms 且不随规模变（§3.7，6,616 文件）——那是 `idx verify` 的成本。
+	changed, err := r.ChangedBetween(ctx, idx.ID, "HEAD")
 	if err != nil {
 		return false, fmt.Errorf("取 %s 与 HEAD 的差异清单失败: %w", idx.ID, err)
 	}
@@ -242,7 +312,7 @@ func (r *Repo) CoveredBy(ctx context.Context, idx source.Indexed, covered []stri
 	for _, p := range covered {
 		inCovered[p] = true
 	}
-	for _, p := range splitNUL(diffOut) {
+	for _, p := range changed {
 		if inCovered[p] {
 			return false, nil
 		}
@@ -324,4 +394,24 @@ func splitNUL(out []byte) []string {
 		return nil
 	}
 	return strings.Split(text, "\x00")
+}
+
+// dedupSorted 把若干段 `-z` 输出合并成**排序、去重**的路径清单。
+//
+// `Changed`（工作区改动 + 未跟踪）与 `ChangedBetween`（提交↔提交）都要这个形状，
+// 而它们的输出都要被上游逐行断言（E2E），所以顺序必须是确定的。
+// 写在一处：两份手抄的循环迟早会有一份忘了排序。
+func dedupSorted(outs ...[]byte) []string {
+	seen := make(map[string]bool)
+	var paths []string
+	for _, out := range outs {
+		for _, p := range splitNUL(out) {
+			if !seen[p] {
+				seen[p] = true
+				paths = append(paths, p)
+			}
+		}
+	}
+	sort.Strings(paths)
+	return paths
 }
