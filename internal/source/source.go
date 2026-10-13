@@ -70,6 +70,34 @@ type Indexed struct {
 	Baselines map[string]string
 }
 
+// FileChange 是一次状态迁移里的一条变化（§7.1 的 C4 判定要 A/D/R 这三个状态位）。
+//
+// Status 是 git 的**首字母**：`A` 新增 / `D` 删除 / `M` 修改 / `R` 改名 / `C` 复制。
+// 改名与复制额外带 OldPath（`git diff --name-status -M -z` 对它们给两段路径，
+// 这是 git 的输出契约，实测：`R100\0a.go\0renamed.go\0`）。
+//
+// 为什么需要它：没有状态位就只能问"这个路径变了"，而 §7.1 的 C4（增/删/改名）
+// 是"全部重做 + `[[引用]]` 重定向"——那与 C1（只改实现体）的动作完全不同。
+// 让上层去猜状态位，等于把分类交给猜测。
+type FileChange struct {
+	Path    string // 新路径（删除时是原路径）
+	Status  byte   // 'A' 'D' 'M' 'R' 'C'
+	OldPath string // 仅 'R'/'C' 非空
+}
+
+// ChangeDetail 是 Source 的**可选能力**：给出两个状态之间的变化**与状态位**。
+//
+// 只有能廉价算出状态位的 backend 才实现它（git 用 `diff --name-status`）；
+// 上层用类型断言取用，拿不到就退化成"路径变了但不知道是增删改"——
+// 那种情况下 §7.1 规定**保守降级为 C4**（当作要重做），与 §7.1 末的
+// "判错时保守降级"是同一条纪律。
+//
+// 它**不进 Source 接口**：`dir` backend 没有"两个提交"这个概念（D15），
+// 把可选能力塞进必需接口会逼着那个 backend 实现一个没有意义的空方法。
+type ChangeDetail interface {
+	StatusBetween(ctx context.Context, from, to string) ([]FileChange, error)
+}
+
 // Source 是「索引对被索引对象」的全部依赖。
 //
 // 所有方法都必须尊重 ctx 的取消与超时：它在 pre-commit 的提交路径上运行，

@@ -58,6 +58,11 @@ type Repo struct {
 
 var _ source.Source = (*Repo)(nil)
 
+// StatusBetween 不在 Source 接口里，是可选能力（source.ChangeDetail）；
+// 这行断言让它仍然"编译期可见"——签名写错会在编译时报出来，而不是等到
+// 上层类型断言失败后悄悄退化成"保守按 C4 处理"。
+var _ source.ChangeDetail = (*Repo)(nil)
+
 // Open 打开 dir 所在的 git 仓库。dir 可以是仓库内的**任意目录**。
 func Open(ctx context.Context, dir string) (*Repo, error) {
 	rootOut, _, err := execGit(ctx, dir, "rev-parse", "--show-toplevel")
@@ -229,6 +234,51 @@ func (r *Repo) ChangedBetween(ctx context.Context, from, to string) ([]string, e
 	return dedupSorted(out), nil
 }
 
+// StatusBetween 返回两个状态之间的变化**与状态位**（source.ChangeDetail）。
+//
+// 用 `diff --name-status -M -z`，输出契约由 git 定，实测（Apple Git 2.54）：
+//
+//	D\0b.go\0M\0d/c.go\0A\0new.go\0R100\0a.go\0renamed.go\0
+//
+// 即"状态 token 与路径交替出现"，改名/复制多带一段旧路径。`-M` 打开改名检测：
+// 不开的话改名会退化成"一个删除 + 一个新增"，而 §7.1 的 C4 对改名的动作包含
+// `[[引用]]` 重定向——丢掉这个信息就只能靠路径猜，猜错的表现是邻居的反向表残留。
+//
+// 只保留**首字母**作为状态位：`R100` 的相似度分数对本项目没有用途，
+// 而把 `R100` 原样当状态用，会让上层的 `switch status` 永远匹配不上 `'R'`。
+func (r *Repo) StatusBetween(ctx context.Context, from, to string) ([]source.FileChange, error) {
+	if from == "" || to == "" {
+		return nil, fmt.Errorf(
+			"比对两个提交需要两个 rev（from=%q, to=%q）：只给一个会退化成与工作区比对", from, to)
+	}
+	out, _, err := execGit(ctx, r.root,
+		"diff", "--name-status", "-M", "-z", "--end-of-options", from, to)
+	if err != nil {
+		return nil, fmt.Errorf("比对 %s 与 %s 的状态失败: %w", from, to, err)
+	}
+	parts := splitNUL(out)
+	changes := make([]source.FileChange, 0, len(parts)/2)
+	for i := 0; i < len(parts); i += 2 {
+		status := parts[i]
+		if status == "" || i+1 >= len(parts) {
+			// 奇数个 token 或空 token：输出被截断或形状变了。
+			// **报错而不是跳过**——跳过会让"解析器坏了"表现为"这次提交只改了几个文件"。
+			return nil, fmt.Errorf("git diff --name-status 输出形状异常：第 %d 段为 %q", i+1, status)
+		}
+		c := source.FileChange{Path: parts[i+1], Status: status[0]}
+		switch c.Status {
+		case 'R', 'C':
+			if i+2 >= len(parts) {
+				return nil, fmt.Errorf("git diff --name-status 的 %s 记录缺少新路径", status)
+			}
+			c.OldPath, c.Path = c.Path, parts[i+2]
+			i++
+		}
+		changes = append(changes, c)
+	}
+	return changes, nil
+}
+
 // HasCommit 报告 id 是否是**本副本上**可用的提交——即 src_id 能不能重算（§3.7）。
 //
 // 缺失 → (false, nil)，调用方据此报 UNVERIFIABLE（exit 2 **放行**）；
@@ -254,18 +304,38 @@ func (r *Repo) HasCommit(ctx context.Context, id string) (bool, error) {
 	if id == "" {
 		return false, errors.New("提交 id 为空，无法探活（标记缺少 src_id？）")
 	}
+	oid, err := r.ResolveCommit(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return oid != "", nil
+}
 
-	_, code, err := execGit(ctx, r.root,
-		"rev-parse", "--verify", "--quiet", "--end-of-options", id+"^{commit}")
+// ResolveCommit 把任意 rev（短 sha / tag / 分支名 / HEAD）解析成**完整的提交 sha**。
+//
+// 不存在 / 不是提交 / 非法 id → ("", nil)；其他失败（git 不可用、ctx 取消）→ error。
+//
+// 为什么要"解析成完整 sha"而不是原样用：`src_id` 是**断言**——"这份索引描述的是
+// 那个提交"。把 tag 名写进去，断言就变成"那个名字此刻指向的提交"，
+// 而 tag 会移动、分支名更会。标记里只能出现不可变的东西（I7′ 的同一条纪律）。
+//
+// 实现与探活共用一条子进程：`rev-parse --verify --quiet <id>^{commit}`
+// 既能判"是不是提交"，也能顺带给出 sha——拆成两次调用只是多一次 fork。
+func (r *Repo) ResolveCommit(ctx context.Context, rev string) (string, error) {
+	if rev == "" {
+		return "", errors.New("rev 为空，无法解析（标记缺少 src_id？）")
+	}
+	out, code, err := execGit(ctx, r.root,
+		"rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
 	switch {
 	case err == nil:
-		return true, nil
+		return strings.TrimSpace(string(out)), nil
 	case code == 1:
-		// git 明确回答「这个 id 在本副本上不是提交」——这是正常结论，不是错误。
-		return false, nil
+		// git 明确回答"这个 rev 在本副本上不是提交"——这是正常结论，不是错误。
+		return "", nil
 	default:
 		// code == -1（进程没正常退出：启动失败/被 ctx 打断）或非 1 的退出码。
-		return false, fmt.Errorf("探活 %s 失败: %w", id, err)
+		return "", fmt.Errorf("解析 %s 失败: %w", rev, err)
 	}
 }
 
