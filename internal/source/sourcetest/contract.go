@@ -149,6 +149,7 @@ func RunContract(t *testing.T, f Factory) {
 	t.Run("摘要与内容同构", func(t *testing.T) { contractDigest(t, ctx, f) })
 	t.Run("Changed 精确且可归零", func(t *testing.T) { contractChanged(t, ctx, f) })
 	t.Run("CoveredBy 在覆盖集合内求值", func(t *testing.T) { contractCoveredBy(t, ctx, f) })
+	t.Run("基线是 12 位前缀时结论不变", func(t *testing.T) { contractTruncatedBaselines(t, ctx, f) })
 	t.Run("Read 与 Files 对齐", func(t *testing.T) { contractRead(t, ctx, f) })
 	t.Run("错误语义", func(t *testing.T) { contractErrors(t, ctx, f) })
 
@@ -217,14 +218,20 @@ func contractFiles(t *testing.T, ctx context.Context, f Factory) {
 func contractFilesRev(t *testing.T, ctx context.Context, f Factory) {
 	src, root := f.Setup(t)
 	old := Identify(t, ctx, src)
-	before := PathsOf(Files(t, ctx, src, source.Current))
 
 	setContent(t, f, root, NewFile, "package main\n\n// 新增。\n")
 
 	if f.Kind == source.KindDir {
-		// dir 忽略 rev：它每次都遍历工作区，两个 rev 给出同一个集合。
-		if after := PathsOf(Files(t, ctx, src, source.Current)); !slices.Equal(before, after) {
-			t.Errorf("dir 忽略 rev，两次枚举必须一致:\n %v\n %v", before, after)
+		// dir 忽略 rev：**同一状态下**换 rev 必须给出同一个集合。
+		//
+		// ⚠️ 两次取值都必须在 setContent **之后**：早先这里拿"改动前"的集合去比
+		// "改动后"的集合，测的其实是"状态有没有变"，而 dir 的实现改完立即生效，
+		// 于是这条断言与 contractFiles（Files 必须与文件系统遍历全等）**互相矛盾**——
+		// 无解。它测错了对象，不是实现错了。
+		current := PathsOf(Files(t, ctx, src, source.Current))
+		withOldRev := PathsOf(Files(t, ctx, src, old))
+		if !slices.Equal(current, withOldRev) {
+			t.Errorf("dir 忽略 rev，两个 rev 必须给出同一集合:\n current %v\n old     %v", current, withOldRev)
 		}
 		return
 	}
@@ -348,6 +355,35 @@ func contractChanged(t *testing.T, ctx context.Context, f Factory) {
 	f.Edit(t, root, NewFile, "package main\n\n// 还没 add。\n")
 	if got := changed(t, ctx, src, idx); !slices.Contains(got, NewFile) {
 		t.Errorf("未跟踪的新文件必须被报出（否则永久隐形）:\n %v", got)
+	}
+}
+
+// 基线在 INDEX.md 里是 **12 位十六进制**（§3.3），而 Files 给出的摘要更长：
+// git 是 40 位 blob sha1、dir 是 64 位内容 sha256。谓词必须按**前缀**比较。
+//
+// 为什么单列一条契约：`IndexOf` 用 Files 的**完整**摘要造基线，于是"全等比较"
+// 在这里天然成立——真实的 INDEX.md 形态被绕过去了。这个缺陷第一次暴露是在
+// CLI 端到端：dir 上刚 build 完，verify 却报"未覆盖"（拿 12 位前缀比 64 位摘要，
+// 永远不相等），而两边打印的 src_id 一模一样。契约不测这一条，它就只能在
+// 端到端才现形。
+func contractTruncatedBaselines(t *testing.T, ctx context.Context, f Factory) {
+	src, _ := f.Setup(t)
+	idx := IndexOf(t, ctx, src)
+
+	truncated := source.Indexed{Kind: idx.Kind, ID: idx.ID, Baselines: map[string]string{}}
+	for p, d := range idx.Baselines {
+		if len(d) > 12 {
+			d = d[:12]
+		}
+		truncated.Baselines[p] = d
+	}
+	covered := PathsOf(Files(t, ctx, src, source.Current))
+
+	if !coveredBy(t, ctx, src, truncated, covered) {
+		t.Error("干净状态下，12 位前缀基线也必须判为已覆盖（按前缀比较，不是全等）")
+	}
+	if got := changed(t, ctx, src, truncated); len(got) != 0 {
+		t.Errorf("干净状态下，12 位前缀基线不该报出变化: %v", got)
 	}
 }
 
