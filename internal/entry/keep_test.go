@@ -47,7 +47,7 @@ func TestKeep_Matrix(t *testing.T) {
 		{"等于主类型名", "TypeName.go", "TypeName", false, "G2③：与文件基名同名的类型声明"},
 		{"主类型名但路径不同", "other.go", "TypeName", true,
 			"G2③ 的'主类型名'是**本文件**的概念（D24）——other.go 的基名不是 TypeName，不该排除它"},
-		{"带语法后缀", "keep.go", "semantics(of:)", false, "G2①：不是单一标识符"},
+		{"带语法后缀", "keep.go", "redacted-anchor(of:)", false, "G2①：不是单一标识符"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestKeep_Matrix(t *testing.T) {
 // 与 Keep 不是同一个问题——把它算进来会把"两条分支各司其职"误报成漂移。
 func TestKeep_SharesCheckAnchorWithUpgrade(t *testing.T) {
 	src := []byte(srcKeep)
-	anchors := []string{"three", "four", "TypeName", "gone", "semantics(of:)", "Type"}
+	anchors := []string{"three", "four", "TypeName", "gone", "redacted-anchor(of:)", "Type"}
 	for _, path := range []string{"keep.go", "TypeName.go"} {
 		for _, anchor := range anchors {
 			line := "约束文本 @" + anchor

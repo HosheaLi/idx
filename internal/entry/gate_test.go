@@ -64,7 +64,7 @@ func TestG2_AnchorShape(t *testing.T) {
 		{"issueTTL", true, "字母开头 + 字母数字 → 匹配"},
 		{"_tmp1", true, "下划线开头 + 数字 → 匹配"},
 		{"a_1", true, "下划线在中间 → 匹配"},
-		{"semantics(of:)", false, "含 ( ) : → §6 表格点名的 @redacted-anchor(of:) 被拒"},
+		{"redacted-anchor(of:)", false, "含 ( ) : → §6 表格点名的 @redacted-anchor(of:) 被拒"},
 		{"a.b", false, "含 . → 拒"},
 		{"a b", false, "含空格 → 拒"},
 		{"1abc", false, "数字开头 → ^[A-Za-z_] 不匹配"},
@@ -96,7 +96,7 @@ func TestGateOrder_G1BeforeG2(t *testing.T) {
 	}
 	// 反向：形状不合法但**存在**于源文件里 → 必须归 G2。
 	src3 := []byte("// @redacted-anchor(of:) 出现在注释里\n")
-	v3, ok3 := CheckAnchor(src3, "semantics(of:)", "")
+	v3, ok3 := CheckAnchor(src3, "redacted-anchor(of:)", "")
 	if ok3 {
 		t.Fatal("含括号的锚点在源文件里出现过，仍必须被拒")
 	}
@@ -205,7 +205,7 @@ func TestSplitSLine(t *testing.T) {
 		{"锚点在中间（取最后一个 @ 之后）", "甲 @a 乙 @b", "甲 @a 乙", "b"},
 		{"@ 后紧接空白", "甲 @ b", "甲 @ b", ""},
 		{"只有 @", "甲 @", "甲 @", ""},
-		{"锚点带语法后缀", "约束 @redacted-anchor(of:)", "约束", "semantics(of:)"},
+		{"锚点带语法后缀", "约束 @redacted-anchor(of:)", "约束", "redacted-anchor(of:)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
