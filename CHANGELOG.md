@@ -1,0 +1,55 @@
+# 变更记录
+
+记录每个发布版本的**用户可见变更**。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。`0.x` 期间次要版本可能含破坏性变更；
+影响对外契约（命令面、输出行、`--json` 字段、MCP 工具描述）的改动显式标注 **BREAKING**。
+
+性能/规模/成本的**数字不在本文件**——它们只有一处权威：[docs/METRICS.md](docs/METRICS.md)。
+
+## [0.0.1] — 2026-10-15
+
+首个公开版本。核心能力：在项目根维护一份**能自我证明新鲜度**的代码索引（`INDEX.md`），
+让 AI coding agent 用几十毫秒确认它可信，再用最少的 token 拿到项目全局认知。
+
+### 新增
+
+- `idx` CLI 八个子命令：`status`（漂移报告，第 1 行是裁决）/ `read`（新鲜度先于内容）/
+  `verify`（提交↔提交覆盖谓词门禁）/ `sync`（增量生成）/ `build`（全量生成）/
+  `init`（写 `.idx.toml` + 装 pre-commit 门禁）/ `repos` / `cache`；另有 `--version` / `-v`
+- `idx verify --deep`：逐条检查不变量 I1–I9——只机械断言 I1/I2/I3，其余六条恒报
+  `UNVERIFIABLE`（不谎报通过）
+- `idx-mcp`：MCP stdio 服务端，只读三工具 `idx_read`/`idx_status`/`idx_verify`
+- 三种数据源：git / svn / dir（无版本控制），共用同一套契约测试
+- 生成层：OpenAI 兼容模型客户端 + 内容寻址缓存 + 三条机械闸门（锚点存在 / 锚点特异 / 禁枚举），
+  未配置模型时 `build` 写骨架条目（免费，仍可校验、可进门禁）
+- 随仓库分发的技能 [`skills/idx/SKILL.md`](skills/idx/SKILL.md)：把"读索引走 `idx`"的纪律装进 agent 宿主
+- 文档体系：PRD / ARCHITECTURE / TESTING / CONTEXT / [docs/METRICS.md](docs/METRICS.md) /
+  [docs/DOC-POLICY.md](docs/DOC-POLICY.md) / `docs/adr/` / `docs/plan/` / `docs/research/`
+- `make check`（格式 + 静态检查 + 文档事实一致性 + 全量测试）与同源的 GitHub Actions 工作流
+
+### 修复（M5 真机验收，2026-10-15）
+
+- 模型消耗账下沉到唯一的请求出口：重写不再漏计（一次重写曾报 1 次调用、实为 2 次），token 用量上屏
+- `S` 长度判据放宽且**长度不再消耗重写预算**（预算留给 F 的格式失败），失败重试的账单随之下调
+- `A` 字段加体积预算，索引里机械转储让位给真约束
+- `status` 拆出 `GATE` / `FAILED` 两行并列出真实原因名；`EXCLUDED` 补"后缀非白名单"与
+  "submodule"两格——被排除的东西不再隐形
+- 排除规则根锚定：`INDEX.md` / `.idx.toml` 只排除根下那一个，不再误杀 `docs/INDEX.md`
+- `read` 的"已变"只数已变：被排除 / `MISSING` / `ORPHAN` 不再把干净索引判成 `STALE`
+- 首次生成失败的输出可操作：原始报文片段 + 配置类错误的定向提示
+- 测试夹具钉住 `IDX_CONFIG_DIR`：按文档配好模型的机器上 `make check` 不再变红
+
+### 安全 / 卫生
+
+- 全仓与全部历史脱敏：私有工程标识符、本机绝对路径、模型对私有源码生成的条目正文一律换成占位符
+  （数字保留，见 [docs/METRICS.md](docs/METRICS.md)）；`.gitignore` 补凭据类兜底模式
+
+### 已知限制
+
+见 README [「已知限制」](README.md#已知限制不假装已解决)一节——那是唯一权威位置。
+
+### 未落地
+
+- PRD R6 的**云端隐私提示**（首次把代码发给模型服务前提示一次）：见 [PRD §7.5 T11](PRD.md)
+- 仓库**尚无远端**，CI 从未真正执行过（它与 `make check` 同源，可在本机逐字复现）
+- 真机验收只覆盖了 git backend 的**一个**真实工程；svn / dir 的真实工程链路未验

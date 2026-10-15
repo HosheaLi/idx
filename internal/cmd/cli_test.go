@@ -12,6 +12,7 @@ import (
 
 	"github.com/HosheaLi/idx/internal/coverage"
 	"github.com/HosheaLi/idx/internal/indexfile"
+	"github.com/HosheaLi/idx/internal/version"
 )
 
 // E2E 夹具（TESTING §5 切片 6 起要求）：
@@ -828,5 +829,27 @@ func TestStatusWorktreeReportsUntrackedAsMissing(t *testing.T) {
 	}
 	if strings.Contains(out, "STALE        漂移 1") {
 		t.Errorf("未跟踪的新文件不应报 STALE:\n%s", out)
+	}
+}
+
+// TestVersionFlag 钉住 `idx --version`：它打印 internal/version 的唯一常量。
+//
+// 这条同时是"版本号只有一处"的判据：MCP 的 serverInfo 读的是同一个常量
+// （见 internal/mcpserver 的黄金值），两处漂了就至少有一处红。
+// `-v` 是同一个入口的短名，写两条是因为"短名漏接"是这类分支最常见的坏法。
+func TestVersionFlag(t *testing.T) {
+	f := newFixture(t)
+	want := "idx " + version.Version + "\n"
+	for _, arg := range []string{"--version", "-v"} {
+		code, out, errb := f.run(arg)
+		if code != exitOK {
+			t.Fatalf("%s：exit = %d，期望 %d", arg, code, exitOK)
+		}
+		if out != want {
+			t.Errorf("%s：stdout = %q，期望 %q", arg, out, want)
+		}
+		if errb != "" {
+			t.Errorf("%s：stderr 应为空，实际 %q", arg, errb)
+		}
 	}
 }

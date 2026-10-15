@@ -34,7 +34,7 @@ idx cache   gc | stat
 
 > `status --json` 的 schema 冻结在 [M2-接口冻结 §8](docs/plan/M2-接口冻结.md)；
 > MCP 服务端（`idx-mcp`，只读三工具）见 [M4-MCP](docs/plan/M4-MCP.md)。
-> 实现状态：命令面九条与 `idx-mcp` 全部已交付（2026-10-13）。
+> 实现状态：命令面八条（`status`/`read`/`verify`/`build`/`sync`/`init`/`repos`/`cache`）与 `idx-mcp` 服务端全部已交付（2026-10-13）。
 
 **分层**（这个分层决定了哪些命令能进 pre-commit）：
 
@@ -1474,11 +1474,12 @@ EXCLUDED     排除 1 个      ├ 超过体积上限 0 个  ├ 压缩产物 0 
 │   ├── mcpserver/           MCP 只读服务端（薄包装 `cmd.Main`）
 │   ├── localcfg/            本机配置 `~/.config/idx/config.toml`
 │   ├── tomlx/               最小 TOML 子集扫描器（两个配置共用一份）
+│   ├── version/             产品版本号的唯一来源（CLI `--version` 与 MCP serverInfo 共用）
 │   ├── doccheck/            文档 ↔ 代码一致性检查（`make doc-check`）
 │   └── cmd/                 子命令的装配与输出契约
 ├── docs/
 │   ├── METRICS.md           数字的唯一来源（性能/规模/成本）
-│   ├── DOC-MAP.md           文档地图与单一事实源（提案期）
+│   ├── DOC-POLICY.md        文档治理：分层 / 单一事实源 / 链接纪律（判据集）
 │   ├── adr/                 架构决策记录
 │   ├── plan/                里程碑冻结与决策账本（archive/ 放归档）
 │   └── research/            调研档案（冻结）

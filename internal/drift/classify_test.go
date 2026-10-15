@@ -8,7 +8,7 @@ import (
 // 期望值全部来自**规格文本**，不从实现反推（TESTING §1 的两条判据）：
 //   - ARCHITECTURE §9.2 的六种状态表、§9.1.4「漂移在集合内求值」、§3.3「摘要缺失/非法
 //     同样判为已变并计数 DIGEST_MISSING」、§3.5「未跟踪文件算 MISSING，不算漂移」；
-//   - docs/plan/M1-phase1-接口冻结.md §3.2 的 7 条判定规则与 D2（exit 1 当且仅当 STALE 非空）。
+//   - docs/plan/archive/M1-phase1-接口冻结.md §3.2 的 7 条判定规则与 D2（exit 1 当且仅当 STALE 非空）。
 //
 // 这些字面量（摘要、路径）都是手写的，不是算出来的。
 

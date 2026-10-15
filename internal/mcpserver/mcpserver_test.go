@@ -40,14 +40,14 @@ const (
 )
 
 // initialize 的响应形状是冻结的：原样回显客户端的 protocolVersion、
-// capabilities 至少要声明 tools、serverInfo 固定 idx/0.1.0。
+// capabilities 至少要声明 tools、serverInfo 固定 idx/0.0.1（版本号唯一来源 internal/version）。
 //
 // 逐字节断言的理由：这一条是客户端**唯一**的握手依据，字段名拼错
 // （protocolVersion / serverInfo 是驼峰）或漏掉 capabilities 都会让它
 // 认为服务端不可用，而错误信息只会是"初始化失败"。
 func TestInitialize_逐字节(t *testing.T) {
 	in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}`
-	want := `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"idx","version":"0.1.0"}}}`
+	want := `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"idx","version":"0.0.1"}}}`
 
 	got, write := run(in)
 	if !write {

@@ -1,7 +1,7 @@
 # M3 接口冻结与性能结论：svn backend
 
-> 第三个 backend。权威规格见 [ARCHITECTURE §3.0](../ARCHITECTURE.md)（含落地时补的三条实测纪律）
-> 与 [ADR-0003](../docs/adr/0003-VCS-无关化.md)；本文件只记**决策**与**实测数字**。
+> 第三个 backend。权威规格见 [ARCHITECTURE §3.0](../../ARCHITECTURE.md)（含落地时补的三条实测纪律）
+> 与 [ADR-0003](../adr/0003-VCS-无关化.md)；本文件只记**决策**与**实测数字**。
 > **单写者：Lead。**
 
 ---

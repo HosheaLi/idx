@@ -8,7 +8,7 @@ import (
 
 // 切片 8：骨架条目构造（NewEntry）与整份 INDEX.md 序列化（FormatDoc）。
 //
-// 依据：docs/plan/M1.5-接口冻结.md §3.2（签名与往返契约冻结）、
+// 依据：docs/plan/archive/M1.5-接口冻结.md §3.2（签名与往返契约冻结）、
 // ARCHITECTURE §4（INDEX.md 完整格式：标题行、标记行、说明引用、条目块）、
 // §4.1（标记三条硬规则，第 2 条：不得含时间戳）、§4.1.1、§3.3（每条目摘要 12 hex）。
 //

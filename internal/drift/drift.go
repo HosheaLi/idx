@@ -62,7 +62,7 @@ type PrecheckInput struct {
 	Verifiable bool             // src_id 能在本副本上重算
 }
 
-// 前置门的文案**逐字节冻结**在 docs/plan/M1-phase1-接口冻结.md §3.2 的表里。
+// 前置门的文案**逐字节冻结**在 docs/plan/archive/M1-phase1-接口冻结.md §3.2 的表里。
 // 集中成常量而不是散在分支里：`status` 与 `read` 用的是同一道门，
 // 两处文案必须逐字节一致（§9.2 末），散开写迟早会漂移。
 const (

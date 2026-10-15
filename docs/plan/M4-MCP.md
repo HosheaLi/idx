@@ -1,6 +1,6 @@
 # M4 接口冻结：MCP 只读服务端
 
-> 第四个阶段。权威规格见 [ARCHITECTURE §11](../ARCHITECTURE.md) 与 [PRD §7](../../PRD.md) 第 3 条判据；
+> 第四个阶段。权威规格见 [ARCHITECTURE §11](../../ARCHITECTURE.md) 与 [PRD §7](../../PRD.md) 第 3 条判据；
 > 本文件只回答"这一层长什么样、边界在哪"。**单写者：Lead。**
 > 上一阶段的记录见 [M2-接口冻结.md](M2-接口冻结.md)。
 
@@ -97,7 +97,7 @@ stdout 原文**必须在最前**：否则 `read` 的新鲜度头会被挤到第�
 ## 5. 协议
 
 - **传输**：stdio，**一行一个 JSON-RPC 2.0 对象**（stdio 传输的消息不得含内嵌换行）。
-- `initialize` → `protocolVersion`（**原样回显客户端请求的版本**）、`capabilities:{tools:{}}`、`serverInfo:{name:"idx",version:"0.1.0"}`。
+- `initialize` → `protocolVersion`（**原样回显客户端请求的版本**）、`capabilities:{tools:{}}`、`serverInfo:{name:"idx",version:"0.0.1"}`。
 - `notifications/*` 与一切**无 `id`** 的消息 → **不回响应**（通知没有 id；回一条空响应会让客户端读到一条非法消息）。
 - `ping` → `{}`。它是 MCP 基础协议的一部分，不受 capabilities 约束；回 `-32601` 会让一次探活被读成"服务端坏了"。
 - `tools/list` → 三个工具的 name/description/inputSchema。

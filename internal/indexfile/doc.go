@@ -11,7 +11,7 @@ import (
 // 而不是靠两处各自小心。
 //
 // 格式出处：ARCHITECTURE §4（完整文档形状）、§4.1（标记三条硬规则）、§4.1.1（条目行）、
-// §3.3（每条目摘要 12 hex）；签名与往返契约冻结在 docs/plan/M1.5-接口冻结.md §3.2。
+// §3.3（每条目摘要 12 hex）；签名与往返契约冻结在 docs/plan/archive/M1.5-接口冻结.md §3.2。
 
 // docTitle 是 INDEX.md 的第一行标题（ARCHITECTURE §4 代码块，逐字节）。
 const docTitle = "# 代码索引"

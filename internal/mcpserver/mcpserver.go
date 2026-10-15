@@ -20,12 +20,15 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+
+	"github.com/HosheaLi/idx/internal/version"
 )
 
 const (
 	// serverName / serverVersion 出现在 initialize 的 serverInfo 里。
+	// 版本号只有一处定义（internal/version），CLI 的 `idx --version` 读的是同一个常量。
 	serverName    = "idx"
-	serverVersion = "0.1.0"
+	serverVersion = version.Version
 
 	// defaultProtocolVersion 只在客户端**没有**给 protocolVersion 时使用。
 	// 客户端给了就原样回显（见 initializeResult）：本层实现的是一个稳定的

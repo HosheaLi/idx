@@ -12,6 +12,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+
+	"github.com/HosheaLi/idx/internal/version"
 )
 
 // exit code 约定（PRD §8）。
@@ -59,6 +61,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return runRepos(args[1:], stdout, stderr)
 	case "cache":
 		return runCache(args[1:], stdout, stderr)
+	case "-v", "--version":
+		fmt.Fprintf(stdout, "idx %s\n", version.Version)
+		return exitOK
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -89,6 +94,7 @@ func usage(w io.Writer) {
   idx init    [--repo P] [--hook] [--hook=off]               接入：写 .idx.toml + 装提交门禁
   idx repos                                                  多仓库总览（零模型、零网络）
   idx cache   gc | stat                                      内容寻址缓存：清理与统计
+  idx --version                                              打印版本号
 
 exit code：0 正常 / 1 有漂移或校验失败 / 2 无法判定 / 3 未建立索引或生成失败
 

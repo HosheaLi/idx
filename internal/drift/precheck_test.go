@@ -9,7 +9,7 @@ import (
 )
 
 // Precheck 的期望值来源是**规格文本**：
-//   - docs/plan/M1-phase1-接口冻结.md §3.2 的「前置门文案」表（逐字节冻结）；
+//   - docs/plan/archive/M1-phase1-接口冻结.md §3.2 的「前置门文案」表（逐字节冻结）；
 //   - ARCHITECTURE §9.2 的前置门表（四种不过情形与顺序）、§1.1 的 STATUS/头行模板
 //     （全角括号、` | ` 分隔符）、§4.1 的 model/prompt 语义（可省略 = 该维度不参与判定）。
 //
