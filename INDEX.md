@@ -1,19 +1,19 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"a05d137457d83190265cdece7b837ec225e8aa7b","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"0439011407a08751cd34af16714f9855db008719","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
 ## .github/workflows/ci.yml dd7e1d210c12
 
-## ARCHITECTURE.md e0f7c31b6221
+## ARCHITECTURE.md c3291b5d114f
 
 ## CHANGELOG.md ba08ed1aaba9
 
-## CONTEXT.md 5a3b6e1dff2b
+## CONTEXT.md cc2f9317aa36
 
-## PRD.md 92151476a124
+## PRD.md 5d1dacceca1c
 
 ## README.md 59ad3d9b5b10
 
@@ -33,7 +33,7 @@
 
 ## docs/adr/README.md 64c9f75c50fe
 
-## docs/plan/M2-接口冻结.md bffdab1ca15e
+## docs/plan/M2-接口冻结.md 5be3985ec340
 
 ## docs/plan/M2-端到端演练.py d93b8840f6c4
 
@@ -59,13 +59,13 @@
 
 ## docs/research/03-自主索引服务设计.md 92edc8bcc52f
 
-## docs/research/04-实验记录.md ad7bbfb6d5cf
+## docs/research/04-实验记录.md 033a068f2d33
 
 ## docs/research/05-实施方式.md 33c78e3d7284
 
-## docs/research/06-字段更新与正确性.md aec34c6e240d
+## docs/research/06-字段更新与正确性.md 5d4bc2b56b8f
 
-## docs/research/07-M0基准测试结果.md 706ccd265d40
+## docs/research/07-M0基准测试结果.md a9b4d17e2acd
 
 ## docs/research/08-真实工程实测.md 4cf4fb747173
 
@@ -75,17 +75,17 @@
 
 ## docs/research/proto/analyze2.py 1df8f9fa930c
 
-## docs/research/proto/bench.py b8922e2136b3
+## docs/research/proto/bench.py f1422ff88b02
 
-## docs/research/proto/bench_cloud.py 983b3addf40a
+## docs/research/proto/bench_cloud.py 959cf89160ca
 
-## docs/research/proto/bench_p01.py 37e64807d8ae
+## docs/research/proto/bench_p01.py 0437c8d1b9b6
 
 ## docs/research/proto/churn.py dd3bf899631e
 
 ## docs/research/proto/cloud_results.json a6a946326721
 
-## docs/research/proto/determinism.py 2a0a3da35b24
+## docs/research/proto/determinism.py b8c686014a97
 
 ## docs/research/proto/dirsrc.py 88788b70d2d5
 
@@ -93,7 +93,7 @@
 
 ## docs/research/proto/flen_results.json 5dde8ab7d4c6
 
-## docs/research/proto/flen_sweep.py 5a0d4b19d969
+## docs/research/proto/flen_sweep.py ca347f7eb08d
 
 ## docs/research/proto/idx.py 0542b58b8448
 
@@ -109,17 +109,17 @@
 
 ## docs/research/proto/p01_results.json f61e6f70f4be
 
-## docs/research/proto/real_results.json 67dc8428d013
+## docs/research/proto/real_results.json 9911e3c3a8e6
 
 ## docs/research/proto/real_scan.py 6fe62f795d3d
 
-## docs/research/proto/replay.py 180a3ca6337e
+## docs/research/proto/replay.py dbc2c01387b0
 
 ## docs/research/proto/replay_p01.py 79e83f0b1318
 
-## docs/research/proto/results.json fc1262914a12
+## docs/research/proto/results.json 97868e12b06b
 
-## docs/research/proto/verify_fix.py 0840a947b055
+## docs/research/proto/verify_fix.py 3e0ecb37f702
 
 ## internal/cmd/build.go da9faaa4c526
 
@@ -199,11 +199,11 @@
 
 ## internal/entry/contract_test.go 6b29e63f7a69
 
-## internal/entry/gate.go 33545b5810c9
+## internal/entry/gate.go 7d09d4455737
 
-## internal/entry/gate_test.go 1a83b42e5813
+## internal/entry/gate_test.go bc78e1f4ec61
 
-## internal/entry/keep_test.go 3ceb3a636ec7
+## internal/entry/keep_test.go 616b5bfef319
 
 ## internal/entry/parse.go 94ca41d7858f
 
@@ -211,7 +211,7 @@
 
 ## internal/entry/upgrade.go 9cca10254795
 
-## internal/entry/upgrade_test.go 1fde5f2aef5f
+## internal/entry/upgrade_test.go 93c05282d99e
 
 ## internal/entry/width.go 8a4977a4fe18
 
@@ -259,7 +259,7 @@
 
 ## internal/indexfile/body.go a2069ca1db26
 
-## internal/indexfile/body_test.go 26eb4a5e4f1f
+## internal/indexfile/body_test.go 454c6676a8f8
 
 ## internal/indexfile/doc.go fc644c9f2e7f
 
@@ -321,9 +321,9 @@
 
 ## internal/modelfile/modelfile.go 0c6b176da483
 
-## internal/modelfile/prompt.go e6df2772e3bd
+## internal/modelfile/prompt.go 863fc4d350bc
 
-## internal/modelfile/prompt_test.go 2bc71e0f1ec7
+## internal/modelfile/prompt_test.go abae8ad23eaa
 
 ## internal/source/dirsrc/contract_test.go c129d18de18f
 
