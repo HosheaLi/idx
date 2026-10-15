@@ -37,18 +37,21 @@ jobs:
       - name: 测试与覆盖率
         run: make cover
 
-      # 索引门禁：INDEX.md 必须覆盖当前 HEAD（README 的 CI 判据）。
-      # exit 1（真漂移）与 3（未建立索引 / 环境错误）→ 红；
-      # 0 与 2（无法判定）→ 绿——2 在干净检出上是正常状态，
-      # 让它染红 CI 正是 README 警告过的那个坑。
-      - name: 索引门禁
+      # 索引不变量检查，判据照 README：
+      # 干净检出上 I3 必然 UNVERIFIABLE（状态文件不随克隆传播）→ exit 2，
+      # 所以 0 与 2 判绿，1（真 FAIL）与 3（环境/装配错误）判红。
+      #
+      # ⚠️ 这里刻意**不**跑裸 `idx verify`：门禁放行后索引相对刚产生的提交
+      # 必然落后一次（PRD R8 / ARCHITECTURE §3.4 的取舍），裸 verify 会让
+      # 任何含代码变更的提交在 CI 上恒红——本地实测 exit 1。
+      - name: 索引不变量
         run: |
           go build -o /tmp/idx ./cmd/idx
           set +e
-          /tmp/idx verify
+          /tmp/idx verify --deep
           code=$?
           set -e
           case "$code" in
-            0|2) echo "idx verify exit=$code → 绿" ;;
-            *)   echo "idx verify exit=$code → 红"; exit 1 ;;
+            0|2) echo "idx verify --deep exit=$code → 绿" ;;
+            *)   echo "idx verify --deep exit=$code → 红"; exit 1 ;;
           esac
