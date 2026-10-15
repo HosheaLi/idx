@@ -101,10 +101,24 @@ docs/plan/                里程碑实施计划与接口冻结记录
 ## 开发
 
 ```bash
+make check               # 格式 + 静态检查 + 全量测试（本地与 CI 跑同一组命令）
+make cover               # 同上，多打一次覆盖率
+make perf                # 性能验收：按 TESTING §5 的夹具纪律建 6.8k 文件，显式跑
+```
+
+底层就是这三条，`make` 只是把它们固定下来：
+
+```bash
 go test ./... -cover     # 测试（纯函数包门槛 ≥90%）
 go vet ./...             # 静态检查
 gofmt -l .               # 格式检查
 ```
+
+**本仓库自身已接入**（dogfood）：`.idx.toml` 与 `INDEX.md` 随代码入库，
+CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）在测试之后跑一次
+`idx verify --deep`（判据见上文的 CI 段）。⚠️ CI 里**不能**跑裸 `idx verify`——
+门禁放行后索引必然落后一次提交（[ARCHITECTURE §3.4](ARCHITECTURE.md)），
+裸 verify 会让任何含代码变更的提交恒红。
 
 改动走 TDD：RED → FAIL → GREEN → PASS → IMPROVE → Verify。完整流程与 seam 定义见 [TESTING.md](TESTING.md)。
 
