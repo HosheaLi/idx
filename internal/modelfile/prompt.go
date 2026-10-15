@@ -71,10 +71,11 @@ const promptFailuresSpec = `【上一次没有通过】上一次的输出没有�
 // 摆出来当反例——**正文已按发布纪律换成合成例子**，只保留 §10.2 实测的形态与数字。
 const promptWidthSpec = `【长度怎么算】上面说的上限指的是**显示宽度**：CJK 汉字与全角标点每个算 2，其余字符每个算 1。
 中英混排时英文技术名词会撑爆字符数——按显示宽度算才是公平的判据。
-下面两条是实测反例：按字符数超限，按显示宽度也超限。
-- TelemetryPipelineService.swift（58 字：汉字 29 个、拉丁字符 29 个）：
+下面两条是实测反例（正文按发布纪律换成合成例子，只保留形态与计数）。
+计数口径：只数**汉字**与**拉丁字母/数字**，空格与标点不计。
+- TelemetryPipelineService.swift（54 字：汉字 25 个、拉丁字符 29 个）：
   负责采集端 WatchSession 数据通道管理、批量落盘与失败重试的协调服务（TelemetryPipeline）。
-- TelemetrySnapshotProvider.swift（51 字：汉字 35 个、拉丁字符 16 个）：
+- TelemetrySnapshotTelemetrySnapshotProvider.swift（51 字：汉字 35 个、拉丁字符 16 个）：
   从本地 CacheStore 加载当日统计，计算跨天边界并生成 Widget 时间线，读取失败时回退到上一次的快照。`
 
 // prompt 拼出一次调用的完整 user 消息。

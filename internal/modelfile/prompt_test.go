@@ -132,11 +132,11 @@ func TestPrompt_恒有的显示宽度段(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			got := prompt(in)
 			for _, must := range []string{
-				"显示宽度",                           // §10.2 的修法
-				"TelemetryPipelineService.swift", // §10.2 反例一（合成例子，形态取自实测）
-				"TelemetrySnapshotProvider.swift",                 // §10.2 反例二
-				"@<标识符>",                         // 基准段的严格格式
-				"S: NONE",                        // §5.3 的"没有就写 NONE"
+				"显示宽度",                            // §10.2 的修法
+				"TelemetryPipelineService.swift",  // §10.2 反例一（合成例子，形态取自实测）
+				"TelemetrySnapshotTelemetrySnapshotProvider.swift", // §10.2 反例二(合成例子)
+				"@<标识符>",                          // 基准段的严格格式
+				"S: NONE",                         // §5.3 的"没有就写 NONE"
 			} {
 				if !strings.Contains(got, must) {
 					t.Errorf("恒有内容 %q 缺失", must)
