@@ -55,13 +55,49 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 | `idx build [--rev R]` | **生成（花钱）** | 全量重建；**未配置模型时写骨架条目**（免费，仍可校验/可进门禁） |
 | `idx init [--hook[=off]]` | 接入 | 写 `.idx.toml`；装/卸 pre-commit 门禁（**不产生任何 commit**）。钩子写死 idx 的**绝对路径**（R9，不依赖 PATH），二进制缺失/不可执行时**打警告并放行**——绝不卡住提交；svn/dir 下装不了（无"提交"可挂载），`verify` 走 CI |
 | `idx cache gc\|stat` | 接入 | 内容寻址缓存的清理与统计（`stat.tsv` 只报不删） |
-| `idx-mcp` | MCP | 只读三工具 `idx_read`/`idx_status`/`idx_verify`，见 [M4 冻结](docs/plan/M4-MCP.md) |
+| `idx-mcp` | MCP | 只读三工具 `idx_read`/`idx_status`/`idx_verify`，见 [M4 冻结](docs/plan/M4-MCP.md)；**它不会自己注册进宿主**，接法见下节「接入 agent 宿主」 |
 
 > **`verify --deep` 的 CI 判据**：`UNVERIFIABLE` **不是失败**，而是在说"这条我判不了"。
 > 而且它在**每个全新克隆**上必然出现（`I3` 的状态文件不随克隆传播）→ exit 2。
 > 所以裸的 `idx verify --deep || exit 1` 会让 CI 在干净检出上**恒红**。判据应当是
 > **exit 1 或 3 → 红**（1 = 真 FAIL；3 = 环境/装配错误）、**0 与 2 → 绿**；
 > 只想在真 FAIL 上红就解析汇总行（`DEEP PASS n / FAIL n / UNVERIFIABLE n`）。
+
+## 接入 agent 宿主
+
+`idx` **不写任何宿主的配置**：`idx init` 只写 `<root>/.idx.toml` 与 pre-commit 钩子，
+`idx-mcp` 是一个等在那里的 stdio 服务端。所以"索引建好了但 agent 根本不知道要读它"
+是默认状态——**接入是使用者的手工步骤，一次**（PRD [T10](PRD.md)）。
+
+**① MCP 服务端（推荐）**。二进制由 `go install ./cmd/...` 落在 `$(go env GOPATH)/bin/`，
+该目录**默认不在 PATH**、stdio 子进程也拿不到 PATH 变化，所以配置里写**绝对路径**：
+
+```jsonc
+// Claude Code / Codex 形态（项目级或用户级 MCP 配置）
+{ "mcpServers": { "idx": { "command": "/Users/you/go/bin/idx-mcp" } } }
+```
+
+```yaml
+# DSH 形态（$DSH_HOME/cordis.patch.yml；工具名形如 mcp__idx__idx_read）
+- insert:
+    - id: mcp-idx
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: idx
+        transport: stdio
+        command: /Users/you/go/bin/idx-mcp
+```
+
+`repo` 省略时用服务进程的工作目录（即当前项目），跨项目读时显式给绝对路径。
+
+**② 使用纪律（一条技能）**。MCP 只保证"**能**拿到带新鲜度头的条目"，不保证 agent 会去拿。
+把纪律写成技能，让它在合适的时候被自动触发：读条目走 `idx read`/`idx_read`、不 `cat INDEX.md`；
+`sync`/`build` 会花钱、只在用户明确要求时跑。DSH 侧的一份实例在 `~/.dsh/skills/idx/SKILL.md`
+（本项目**暂不随仓库分发**技能文件，见 [T10](PRD.md)）。
+
+**③ 不接 MCP 也成立**：CLI 完全等价（`idx status` / `idx read` / `idx verify`），
+或 `idx init --hook` 让提交时的门禁拦住陈旧。代价是 PRD §7 的"读取时刻可见"那一层
+不再结构性——它退化成"读取方自觉走 `idx read`"。
 
 ## 文档
 
@@ -71,7 +107,7 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 
 | 读什么 | 何时读 |
 |---|---|
-| [PRD.md](PRD.md) | 要什么、为什么、验收标准（R1–R11 + 非目标 + 待办 T1–T9） |
+| [PRD.md](PRD.md) | 要什么、为什么、验收标准（R1–R11 + 非目标 + 待办 T1–T10） |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 怎么做：命令面、格式、模型层、闸门、更新策略 |
 | [TESTING.md](TESTING.md) | 怎么测：TDD 循环、seam 定义、切片状态 |
 | [CONTEXT.md](CONTEXT.md) | 术语表——**含已废弃的说法，看到就改** |
