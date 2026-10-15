@@ -1,15 +1,15 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"38ffb248a02eaf14480492342235b46fcb7d3fc5","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"deef22b3c4cfff483347f4ccef88d67673876e0b","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
 ## .github/workflows/ci.yml dd7e1d210c12
 
-## ARCHITECTURE.md 1954275f023a
+## ARCHITECTURE.md e0f7c31b6221
 
-## CHANGELOG.md 5b09d1b6d0db
+## CHANGELOG.md f5c8877e1b0b
 
 ## CONTEXT.md 5a3b6e1dff2b
 
@@ -23,7 +23,7 @@
 
 ## cmd/idx/main.go 0ce474623546
 
-## docs/DOC-POLICY.md 4b63358735ac
+## docs/DOC-POLICY.md 216959c1a6f9
 
 ## docs/METRICS.md 71126ac0588f
 
@@ -33,7 +33,7 @@
 
 ## docs/adr/README.md 64c9f75c50fe
 
-## docs/plan/M2-接口冻结.md 74c086160249
+## docs/plan/M2-接口冻结.md bffdab1ca15e
 
 ## docs/plan/M2-端到端演练.py d93b8840f6c4
 
@@ -43,7 +43,7 @@
 
 ## docs/plan/M4-MCP.md 12c19757aabc
 
-## docs/plan/M5-真机验收修复.md 5be3d960f2df
+## docs/plan/M5-真机验收修复.md c639c4e2cbe1
 
 ## docs/plan/archive/M1-phase1-接口冻结.md d70c8a760a2d
 
@@ -65,9 +65,9 @@
 
 ## docs/research/06-字段更新与正确性.md aec34c6e240d
 
-## docs/research/07-M0基准测试结果.md 2b8c824c9590
+## docs/research/07-M0基准测试结果.md bfd708c378a3
 
-## docs/research/08-真实工程实测.md 31da4bc4f375
+## docs/research/08-真实工程实测.md 4cf4fb747173
 
 ## docs/research/README.md 27fa81cd57a0
 
@@ -77,13 +77,13 @@
 
 ## docs/research/proto/bench.py b8922e2136b3
 
-## docs/research/proto/bench_cloud.py 18e8fbfdae8b
+## docs/research/proto/bench_cloud.py 983b3addf40a
 
-## docs/research/proto/bench_p01.py 22ee0eeba974
+## docs/research/proto/bench_p01.py 37e64807d8ae
 
 ## docs/research/proto/churn.py dd3bf899631e
 
-## docs/research/proto/cloud_results.json 90528c3cc804
+## docs/research/proto/cloud_results.json d1b794703c04
 
 ## docs/research/proto/determinism.py 2a0a3da35b24
 
@@ -91,23 +91,23 @@
 
 ## docs/research/proto/dirsrc_results.json 6e17a25dfade
 
-## docs/research/proto/flen_results.json 75245d84efb4
+## docs/research/proto/flen_results.json d25a77c45d0f
 
-## docs/research/proto/flen_sweep.py 16b6c2d68b79
+## docs/research/proto/flen_sweep.py 5a0d4b19d969
 
 ## docs/research/proto/idx.py 0542b58b8448
 
-## docs/research/proto/keepfix.json fb03cd82c757
+## docs/research/proto/keepfix.json 363acbc32bfa
 
 ## docs/research/proto/keepfix.py 457c6932ec76
 
-## docs/research/proto/keepfix2.json 505d871b3aed
+## docs/research/proto/keepfix2.json 58dbc16202a1
 
 ## docs/research/proto/keepfix2.py cc67bd2bde12
 
 ## docs/research/proto/loop_sim.py d61a91f59c6b
 
-## docs/research/proto/p01_results.json 83c0eca83fe8
+## docs/research/proto/p01_results.json 25f1f3391036
 
 ## docs/research/proto/real_results.json 67dc8428d013
 
@@ -117,7 +117,7 @@
 
 ## docs/research/proto/replay_p01.py 79e83f0b1318
 
-## docs/research/proto/results.json 6fca39c4ffb6
+## docs/research/proto/results.json de55e3de2e75
 
 ## docs/research/proto/verify_fix.py 0840a947b055
 
@@ -177,7 +177,7 @@
 
 ## internal/coverage/classify.go 3241ba77c579
 
-## internal/coverage/classify_test.go b3b2b786b7f0
+## internal/coverage/classify_test.go d2a1384df639
 
 ## internal/coverage/fingerprint_test.go c1997d7c88fd
 
