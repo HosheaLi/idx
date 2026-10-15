@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"deef22b3c4cfff483347f4ccef88d67673876e0b","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"a05d137457d83190265cdece7b837ec225e8aa7b","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -9,7 +9,7 @@
 
 ## ARCHITECTURE.md e0f7c31b6221
 
-## CHANGELOG.md f5c8877e1b0b
+## CHANGELOG.md ba08ed1aaba9
 
 ## CONTEXT.md 5a3b6e1dff2b
 
@@ -59,13 +59,13 @@
 
 ## docs/research/03-自主索引服务设计.md 92edc8bcc52f
 
-## docs/research/04-实验记录.md 35ad646320d6
+## docs/research/04-实验记录.md ad7bbfb6d5cf
 
 ## docs/research/05-实施方式.md 33c78e3d7284
 
 ## docs/research/06-字段更新与正确性.md aec34c6e240d
 
-## docs/research/07-M0基准测试结果.md bfd708c378a3
+## docs/research/07-M0基准测试结果.md 706ccd265d40
 
 ## docs/research/08-真实工程实测.md 4cf4fb747173
 
@@ -83,7 +83,7 @@
 
 ## docs/research/proto/churn.py dd3bf899631e
 
-## docs/research/proto/cloud_results.json d1b794703c04
+## docs/research/proto/cloud_results.json a6a946326721
 
 ## docs/research/proto/determinism.py 2a0a3da35b24
 
@@ -91,23 +91,23 @@
 
 ## docs/research/proto/dirsrc_results.json 6e17a25dfade
 
-## docs/research/proto/flen_results.json d25a77c45d0f
+## docs/research/proto/flen_results.json 5dde8ab7d4c6
 
 ## docs/research/proto/flen_sweep.py 5a0d4b19d969
 
 ## docs/research/proto/idx.py 0542b58b8448
 
-## docs/research/proto/keepfix.json 363acbc32bfa
+## docs/research/proto/keepfix.json 02db3b1a1100
 
-## docs/research/proto/keepfix.py 457c6932ec76
+## docs/research/proto/keepfix.py 5a12cf38940e
 
-## docs/research/proto/keepfix2.json 58dbc16202a1
+## docs/research/proto/keepfix2.json 4f2303a994b4
 
 ## docs/research/proto/keepfix2.py cc67bd2bde12
 
 ## docs/research/proto/loop_sim.py d61a91f59c6b
 
-## docs/research/proto/p01_results.json 25f1f3391036
+## docs/research/proto/p01_results.json f61e6f70f4be
 
 ## docs/research/proto/real_results.json 67dc8428d013
 
@@ -117,7 +117,7 @@
 
 ## docs/research/proto/replay_p01.py 79e83f0b1318
 
-## docs/research/proto/results.json de55e3de2e75
+## docs/research/proto/results.json fc1262914a12
 
 ## docs/research/proto/verify_fix.py 0840a947b055
 
