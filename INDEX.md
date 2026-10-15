@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"eac928198e1762dc5da642d4351f20f8a26e1dcf","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"14c45d8fa6770ff1e8bb6761173afd0b6a5e54d1","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -65,7 +65,7 @@
 
 ## docs/research/06-字段更新与正确性.md 5d4bc2b56b8f
 
-## docs/research/07-M0基准测试结果.md a9b4d17e2acd
+## docs/research/07-M0基准测试结果.md 2ea02d890511
 
 ## docs/research/08-真实工程实测.md 4cf4fb747173
 
