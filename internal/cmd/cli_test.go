@@ -230,8 +230,17 @@ func TestReadMissingEntryGetsPlaceholder(t *testing.T) {
 	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("read", "new.go")
-	if code != exitDrift {
-		t.Fatalf("exit = %d，期望 1\nstdout:%s\nstderr:%s", code, out, errb)
+	// M5 的 P8：MISSING 不是"已变"。§1.1 的裁决是「CLEAN = 覆盖谓词为真 ∧ 请求路径未变」，
+	// 而"索引里没有这个文件的条目"说的是**索引的范围**，不是**索引脏了**——
+	// 旧实现把任何非 CLEAN 明细都算成"已变"，于是这一行报 STALE 且 exit 1。
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0（MISSING 不是漂移）\nstdout:%s\nstderr:%s", code, out, errb)
+	}
+	if !strings.HasPrefix(out, "CLEAN 覆盖 HEAD（") {
+		t.Errorf("MISSING 不该让整份索引被判 STALE（P8）：\n%s", out)
+	}
+	if !strings.Contains(out, "请求 1 个，已变 0 个") {
+		t.Errorf("已变计数只数「已变」：\n%s", out)
 	}
 	if !strings.Contains(out, "  MISSING  new.go  在覆盖集合内、索引无条目") {
 		t.Errorf("应报 MISSING 明细:\n%s", out)
@@ -255,8 +264,14 @@ func TestReadOrphanEntry(t *testing.T) {
 	f.commit("删 old.go")
 
 	code, out, _ := f.run("read", "old.go")
-	if code != exitDrift {
-		t.Fatalf("exit = %d，期望 1\n%s", code, out)
+	// M5 的 P8 + §9.2：ORPHAN **是正常状态**（"一个健康的索引也会偶发 EXCLUDED 与 ORPHAN
+	// ——比如一个文件刚被删"）。覆盖谓词在覆盖集合内求值：old.go 已不在集合里，
+	// 剩下的 a.go 一个字节没变 → 谓词为真 → 头行 CLEAN、exit 0，明细照报 ORPHAN。
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0（§9.2：ORPHAN 不是错误）\n%s", code, out)
+	}
+	if !strings.HasPrefix(out, "CLEAN 覆盖 HEAD（") || !strings.Contains(out, "请求 1 个，已变 0 个") {
+		t.Errorf("ORPHAN 不该让整份索引被判 STALE（P8）：\n%s", out)
 	}
 	if !strings.Contains(out, "  ORPHAN  old.go  索引有、覆盖集合无（文件已删或已移出集合）") {
 		t.Errorf("应报 ORPHAN 明细:\n%s", out)
@@ -276,8 +291,15 @@ func TestReadExcludedPathExplainsWhy(t *testing.T) {
 	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
 
 	code, out, errb := f.run("read", "node_modules/x/y.js", "big.go")
-	if code != exitDrift {
-		t.Fatalf("exit = %d，期望 1\nstdout:%s\nstderr:%s", code, out, errb)
+	// M5 的 P8：请求的路径**不在覆盖集合里**，与"索引脏了"是两件事。
+	// 真机安装时暴露：读一个被排除的 Info.plist 会得到
+	// `STALE 覆盖 HEAD（…） | 请求 1 个，已变 1 个（未提交）`——索引明明是干净的。
+	// 对 agent 来说这是纯噪音：MCP 的 idx_read 首行说"脏了"，它会开始怀疑后面每一条。
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0（被排除的路径不是漂移）\nstdout:%s\nstderr:%s", code, out, errb)
+	}
+	if !strings.HasPrefix(out, "CLEAN 覆盖 HEAD（") || !strings.Contains(out, "请求 2 个，已变 0 个") {
+		t.Errorf("被排除的请求不该把索引判成 STALE（P8）：\n%s", out)
 	}
 	if !strings.Contains(out, "  EXCLUDED  node_modules/x/y.js  路径排除（命中 node_modules/）") {
 		t.Errorf("应报路径排除并给出规则:\n%s", out)

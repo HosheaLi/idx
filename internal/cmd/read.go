@@ -96,9 +96,16 @@ func runRead(args []string, stdout, stderr io.Writer) int {
 	// ── ① 新鲜度头（恒为第 1 行）───────────────────────────────────
 	// 覆盖谓词为假（元数据层漂移）优先于局部变化：前者是"整份索引落后了"，
 	// 后者是"你正要读的这几个文件变了"，读者需要先看到更严重的那条。
+	// **只数"已变"**（M5 的 P8，真机安装时暴露）：MISSING / ORPHAN / EXCLUDED 是
+	// "这次请求超出了索引的范围"，不是"索引脏了"。旧实现把"status 非空"都算作已变，
+	// 于是 `idx read <一个被排除的 .plist>` 的首行是
+	// `STALE 覆盖 HEAD（…） | 请求 1 个，已变 1 个（未提交）`——**索引明明是干净的**。
+	// 对 agent 来说这是信任噪音：MCP 的 idx_read 首行说"索引脏了"，它就会开始怀疑
+	// 后面每一条内容（而"新鲜度先于内容"这一层的全部价值就在这一行）。
+	// 三种非"已变"状态照样逐条打在下面的明细里，读者不会失去信息。
 	changed := 0
 	for _, it := range items {
-		if it.status != "" {
+		if it.status == statusChanged {
 			changed++
 		}
 	}
@@ -151,6 +158,12 @@ type readItem struct {
 // classifyRequested 逐条判定被请求的路径（§1.1 的 L1′）。
 //
 // 顺序即命令行参数顺序——E2E 要按那个顺序逐行断言，不能按索引里的顺序。
+// statusChanged 是 §1.1 明细里的第一种状态（"工作区摘要 ≠ 基线"）。
+//
+// 抽成常量是因为它现在有两个用途：明细行的文本，以及**新鲜度头里"已变 k 个"的计数判据**
+// （M5 的 P8：只有它才算"变"，MISSING/ORPHAN/EXCLUDED 不算）。
+const statusChanged = "已变"
+
 func (p *project) classifyRequested(s *snapshot, paths []string) []readItem {
 	inCovered := make(map[string]bool, len(s.covered))
 	for _, c := range s.covered {
@@ -171,17 +184,17 @@ func (p *project) classifyRequested(s *snapshot, paths []string) []readItem {
 			case !entry.DigestOK:
 				// 摘要缺失/非法 → 判为已变（§3.3）。原型在这里"显式跳过"过，
 				// 结果是文件内容真改了仍报 stale=0 的静默漏报。
-				it.status = "已变"
+				it.status = statusChanged
 				it.note = "条目头摘要缺失或非法（无可信基线，判为已变）"
 			default:
 				wd, err := p.worktreeDigest(rel)
 				switch {
 				case err != nil:
 					// 读不到工作区文件时**不能**报 CLEAN：那正是"静默错误"。
-					it.status = "已变"
+					it.status = statusChanged
 					it.note = "无法读取工作区文件：" + err.Error()
 				case wd != entry.Digest:
-					it.status = "已变"
+					it.status = statusChanged
 					it.note = fmt.Sprintf("工作区 %s ≠ 基线 %s", wd, entry.Digest)
 				}
 			}
