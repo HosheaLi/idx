@@ -161,8 +161,10 @@ func coverageRow(ctx context.Context, p *project, res repoStatus) repoStatus {
 	}
 	if ok {
 		res.state = repoClean
-		res.detail = fmt.Sprintf("覆盖 %s（%s），覆盖集合 %d 个文件",
-			p.stateWord(), p.marker.SrcID, len(s.covered))
+		// 与 `status`/`read` 的裁决行同一套措辞（R-8）：`<src_id>` 是索引建点，不是 HEAD。
+		// 这条链**不取现场标识**（G4 的成本纪律），所以 `s.head` 为空、括号里只有建点。
+		res.detail = fmt.Sprintf("覆盖集合与 %s 一致%s，%d 个文件",
+			p.stateWord(), coverPointClause(p, s), len(s.covered))
 		return res
 	}
 	res.state = repoDrift

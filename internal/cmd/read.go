@@ -116,12 +116,15 @@ func runRead(args []string, stdout, stderr io.Writer) int {
 			p.stateWord(), p.marker.SrcID, s.head, len(rep.Stale), len(paths), changed)
 	case changed == 0:
 		fmt.Fprintf(stdout,
-			"CLEAN 覆盖 %s（%s） | 覆盖集合 %d 个文件 | 请求 %d 个，已变 0 个\n",
-			p.stateWord(), p.marker.SrcID, len(s.covered), len(paths))
+			"CLEAN 覆盖集合与 %s 一致%s | 覆盖集合 %d 个文件 | 请求 %d 个，已变 0 个\n",
+			p.stateWord(), coverPointClause(p, s), len(s.covered), len(paths))
 	default:
+		// `STALE` 在这里说的是"**你请求的这几个文件**在本地已变"，不是"索引与当前状态
+		// 对不上"——所以前半句照旧断言覆盖集合一致，理由落在末尾的 `（未提交）`。
+		// 旧措辞 `覆盖 HEAD（<src_id>）` 把建点写成了 HEAD（R-8）。
 		fmt.Fprintf(stdout,
-			"STALE 覆盖 %s（%s） | 覆盖集合 %d 个文件 | 请求 %d 个，已变 %d 个（未提交）\n",
-			p.stateWord(), p.marker.SrcID, len(s.covered), len(paths), changed)
+			"STALE 覆盖集合与 %s 一致%s | 覆盖集合 %d 个文件 | 请求 %d 个，已变 %d 个（未提交）\n",
+			p.stateWord(), coverPointClause(p, s), len(s.covered), len(paths), changed)
 	}
 
 	// ── ② 逐路径明细（仅当存在非 CLEAN 的路径）─────────────────────

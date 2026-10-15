@@ -101,7 +101,7 @@ idx cache   gc | stat
 
 > **`已变 k 个` 只数 `已变`**（M5 的 P8，2026-10-15）：`MISSING` / `ORPHAN` / `EXCLUDED`
 > 是"这次请求超出了索引的范围"，**不是"索引脏了"**。旧实现把任何非 CLEAN 明细都算进去，
-> 于是 `idx read <一个被排除的 .plist>` 的首行是
+> 于是 `idx read <一个被排除的 .plist>` 的首行是（当时的措辞）
 > `STALE 覆盖 HEAD（…） | 请求 1 个，已变 1 个（未提交）`——而索引是干净的。
 > 对 agent 这是**信任噪音**：MCP 的 `idx_read` 首行说"脏了"，它就会开始怀疑后面每一条内容。
 > 三种非"已变"状态照样逐条打在下面的明细里，读者不会失去信息；
@@ -118,20 +118,28 @@ idx cache   gc | stat
 | `UNVERIFIABLE` | `src_id` 无法在本副本上重算（浅克隆 / amend 后 gc） | 2 |
 | `OVERDUE` | 整份索引的**断言基础**变了：`cov` 与当前覆盖规则指纹不符，或 `model`/`prompt` 与当前配置不符（§4.1） | 2 |
 
-四种 STATUS、五种头行模板（`（）` 是**全角**括号——路径里可能出现半角括号，用全角才不会歧义）：
+四种 STATUS、五种头行模板（`（）` 是**全角**括号——路径里可能出现半角括号，用全角才不会歧义）。
+`<stateWord>` 是现场的状态名（git=`HEAD`、svn=`工作副本`、dir=`当前清单`，§9.2）：
 
 ```
-CLEAN 覆盖 HEAD（<src_id>） | 覆盖集合 <N> 个文件 | 请求 <n> 个，已变 0 个
-STALE 覆盖 HEAD（<src_id>） | 覆盖集合 <N> 个文件 | 请求 <n> 个，已变 <k> 个（未提交）
-STALE 未覆盖 HEAD（<src_id> → <HEAD>） | 覆盖集合内 <M> 个文件已变 | 请求 <n> 个，已变 <k> 个
+CLEAN 覆盖集合与 <stateWord> 一致（索引建于 <src_id>） | 覆盖集合 <N> 个文件 | 请求 <n> 个，已变 0 个
+STALE 覆盖集合与 <stateWord> 一致（索引建于 <src_id>） | 覆盖集合 <N> 个文件 | 请求 <n> 个，已变 <k> 个（未提交）
+STALE 未覆盖 <stateWord>（<src_id> → <head>） | 覆盖集合内 <M> 个文件已变 | 请求 <n> 个，已变 <k> 个
 UNVERIFIABLE src_id <src_id> 无法在本副本上重算 | 运行 idx build 重建索引
 OVERDUE <什么变了>（标记 <旧值>，当前 <新值>） | 运行 idx build 重建索引
 ```
 
+> **`索引建于 <src_id>` 不叫 "HEAD"**（2026-10-15 修，冻结修订 R-8）：`<src_id>` 是索引的
+> **建点**，而写入 `INDEX.md` 的那次提交本身就会让 HEAD 前进一格。旧措辞
+> `CLEAN 覆盖 HEAD（75104703…）` 与 `git rev-parse HEAD`（509ae47f）字面对不上，
+> 读者得自己写一段解释。现场标识与建点**不同**时，前两条的括号里补
+> `，当前 <stateWord> <head>`——"索引落后多少"一眼可见，且不新增任何子进程
+> （`head` 是覆盖谓词已经算好的那一个）。
+
 `<什么变了>` 只有两种取值：`覆盖规则已变更`（`cov` 不符）与 `模型已变更`（`model`/`prompt` 不符）。
 两者都是「整份索引的断言基础变了」——不是某个文件陈旧，所以不能报 `STALE`。
 
-`src_id` 与 `HEAD` 都在头行里**输出完整值**（不截断）：读取方据此就能自己复核（防线①），
+`src_id` 与现场标识（`<head>`）都在头行里**输出完整值**（不截断）：读取方据此就能自己复核（防线①），
 截断等于把这条能力削掉。
 
 **② 逐路径明细（仅当存在非 `CLEAN` 的路径；否则整段不出现）**
@@ -174,7 +182,7 @@ OVERDUE <什么变了>（标记 <旧值>，当前 <新值>） | 运行 idx build
 
 ```
 $ idx read src/auth/session.go src/store/redis.go
-STALE 覆盖 HEAD（0123456789abcdef0123456789abcdef01234567） | 覆盖集合 6616 个文件 | 请求 2 个，已变 1 个（未提交）
+STALE 覆盖集合与 HEAD 一致（索引建于 0123456789abcdef0123456789abcdef01234567） | 覆盖集合 6616 个文件 | 请求 2 个，已变 1 个（未提交）
   已变  src/auth/session.go  工作区 3f2a91b4c7d0 ≠ 基线 8f4b2c1d9e0a
 ---
 ## src/auth/session.go 8f4b2c1d9e0a
@@ -1410,7 +1418,7 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 
 ```
 $ idx status
-CLEAN 覆盖 HEAD（abc1234def5678901234567890abcdef12345678） | 覆盖集合 6616 个文件
+CLEAN 覆盖集合与 HEAD 一致（索引建于 abc1234def5678901234567890abcdef12345678） | 覆盖集合 6616 个文件
 STALE        漂移 3 个       src/auth/a1.go, src/api/h1.go, ...
 MISSING      缺条目 2 个     src/new/feature.go, src/new/util.go
 ORPHAN       幽灵条目 1 个   src/old/legacy.go（文件已不在覆盖集合内）
@@ -1439,7 +1447,7 @@ EXCLUDED     排除 1 个      ├ 超过体积上限 0 个  ├ 压缩产物 0 
 
 | 裁决行 | 何时出现 | 与 `--json` 的关系 |
 |---|---|---|
-| `CLEAN 覆盖 HEAD（src_id） \| 覆盖集合 N 个文件` | L1 且覆盖谓词为真 | `"status": "CLEAN"` |
+| `CLEAN 覆盖集合与 HEAD 一致（索引建于 src_id） \| 覆盖集合 N 个文件` | L1 且覆盖谓词为真 | `"status": "CLEAN"` |
 | `STALE 未覆盖 HEAD（src_id → HEAD） \| 覆盖集合内 M 个文件已变` | L1 且覆盖谓词为假 | `"status": "STALE"` |
 | `CLEAN 工作区与基线一致（src_id；本次未做提交级比对） \| …` | `--worktree`（L2）且工作区摘要全符 | `"status": "CLEAN"` |
 | `STALE 工作区 M 个文件与基线不符（含未提交；本次未做提交级比对） \| …` | L2 且工作区摘要不符 | `"status": "STALE"` |

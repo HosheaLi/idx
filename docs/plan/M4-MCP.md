@@ -64,6 +64,10 @@ PRD §7 第 3 条成功判据是"**陈旧不会静默发生**"。它的保证范
   > 以及 58 条 `F!`、163 个后缀外文件**在 MCP 面上结构性看不到**（本工具的 schema
   > 只收 `repo`，`--why`/`--excluded` 是 CLI 的旗标）。两件事都在描述里给出口径与下钻命令：
   > `漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定七行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/FAILED/EXCLUDED。注意第 1 行括号里的哈希是「索引覆盖点」，不是当前 HEAD（索引自身的提交会让 HEAD 前进一格，与 git rev-parse HEAD 不符属正常）。F! 截断与 S? 推断的计数只在 CLI 的 idx status --why 里，后缀非白名单等排除明细在 idx status --excluded。等价于 idx status --repo REPO。`
+  > **2026-10-15 修订（随 M2 冻结 R-8）**：上一段里"注意……不是当前 HEAD"那句已经是
+  > **no-op**——裁决行自己改成了 `索引建于 X`，并在与当前 HEAD 不同时把 HEAD 一并给出。
+  > 描述随之收短（与 `tools.go` 逐字一致）：
+  > `漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定七行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/FAILED/EXCLUDED。第 1 行括号里是索引建点，与当前 HEAD 不同时一并给出当前 HEAD。F! 截断与 S? 推断的计数只在 CLI 的 idx status --why 里，后缀非白名单等排除明细在 idx status --excluded。等价于 idx status --repo REPO。`
 - **inputSchema**
 
 ```json

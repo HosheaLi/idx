@@ -183,7 +183,7 @@ func TestDirBuildStatusReadLoop(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("read exit = %d，期望 0\nstdout:%s\nstderr:%s", code, out, errb)
 	}
-	if !strings.HasPrefix(out, "CLEAN 覆盖 当前清单（") {
+	if !strings.HasPrefix(out, "CLEAN 覆盖集合与 当前清单 一致（索引建于 ") {
 		t.Errorf("read 头行应恒为 CLEAN/STALE/...，且 dir 下不写 HEAD，实际 %q", strings.SplitN(out, "\n", 2)[0])
 	}
 	if !strings.Contains(out, "## main.go ") {

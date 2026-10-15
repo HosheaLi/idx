@@ -326,6 +326,24 @@ func (p *project) stateWord() string {
 	return "HEAD"
 }
 
+// coverPointClause 渲染裁决行里的"覆盖点"括号：`（索引建于 <src_id>）`；
+// 现场的状态标识与它不同时补 `，当前 <stateWord> <head>`。
+//
+// **为什么不能写 `覆盖 HEAD（<src_id>）`**（2026-10-15 修，冻结修订 R-8）：
+// `<src_id>` 是**索引的建点**，不是 HEAD——而写入 `INDEX.md` 的那次提交本身就会让
+// HEAD 前进一格。于是干净索引的裁决行说"覆盖 HEAD（75104703…）"，`git rev-parse HEAD`
+// 却是 509ae47f：一行**字面撒谎**的总结，读者得自己写一段解释（真机审查里就这么发生了）。
+// 补上现场标识后"索引落后多少"一眼可见，而它**不新增任何子进程**——`s.head` 是
+// snapshot 里为了覆盖谓词已经算好的那一个。
+//
+// 两者相同时不带后半句：常见情形（索引就建在当前状态上）不多出任何字节。
+func coverPointClause(p *project, s *snapshot) string {
+	if s.head == "" || s.head == p.marker.SrcID {
+		return "（索引建于 " + p.marker.SrcID + "）"
+	}
+	return fmt.Sprintf("（索引建于 %s，当前 %s %s）", p.marker.SrcID, p.stateWord(), s.head)
+}
+
 // coveredFiles 从一次求值结果里取出覆盖集合内、且摘要完整的候选，
 // 顺序与覆盖集合一致（已排序）。dir 的清单必须建立在**同一个**求值结果上，
 // 否则清单与覆盖集合可能来自两次不同的遍历（D13）。

@@ -269,7 +269,7 @@ func TestReadMissingEntryGetsPlaceholder(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit = %d，期望 0（MISSING 不是漂移）\nstdout:%s\nstderr:%s", code, out, errb)
 	}
-	if !strings.HasPrefix(out, "CLEAN 覆盖 HEAD（") {
+	if !strings.HasPrefix(out, "CLEAN 覆盖集合与 HEAD 一致（索引建于 ") {
 		t.Errorf("MISSING 不该让整份索引被判 STALE（P8）：\n%s", out)
 	}
 	if !strings.Contains(out, "请求 1 个，已变 0 个") {
@@ -303,7 +303,7 @@ func TestReadOrphanEntry(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit = %d，期望 0（§9.2：ORPHAN 不是错误）\n%s", code, out)
 	}
-	if !strings.HasPrefix(out, "CLEAN 覆盖 HEAD（") || !strings.Contains(out, "请求 1 个，已变 0 个") {
+	if !strings.HasPrefix(out, "CLEAN 覆盖集合与 HEAD 一致（索引建于 ") || !strings.Contains(out, "请求 1 个，已变 0 个") {
 		t.Errorf("ORPHAN 不该让整份索引被判 STALE（P8）：\n%s", out)
 	}
 	if !strings.Contains(out, "  ORPHAN  old.go  索引有、覆盖集合无（文件已删或已移出集合）") {
@@ -325,13 +325,13 @@ func TestReadExcludedPathExplainsWhy(t *testing.T) {
 
 	code, out, errb := f.run("read", "node_modules/x/y.js", "big.go")
 	// M5 的 P8：请求的路径**不在覆盖集合里**，与"索引脏了"是两件事。
-	// 真机安装时暴露：读一个被排除的 Info.plist 会得到
+	// 真机安装时暴露：读一个被排除的 Info.plist 会得到（当时的措辞）
 	// `STALE 覆盖 HEAD（…） | 请求 1 个，已变 1 个（未提交）`——索引明明是干净的。
 	// 对 agent 来说这是纯噪音：MCP 的 idx_read 首行说"脏了"，它会开始怀疑后面每一条。
 	if code != exitOK {
 		t.Fatalf("exit = %d，期望 0（被排除的路径不是漂移）\nstdout:%s\nstderr:%s", code, out, errb)
 	}
-	if !strings.HasPrefix(out, "CLEAN 覆盖 HEAD（") || !strings.Contains(out, "请求 2 个，已变 0 个") {
+	if !strings.HasPrefix(out, "CLEAN 覆盖集合与 HEAD 一致（索引建于 ") || !strings.Contains(out, "请求 2 个，已变 0 个") {
 		t.Errorf("被排除的请求不该把索引判成 STALE（P8）：\n%s", out)
 	}
 	if !strings.Contains(out, "  EXCLUDED  node_modules/x/y.js  路径排除（命中 node_modules/）") {
@@ -500,7 +500,7 @@ func TestStatusClean(t *testing.T) {
 		// 第 1 行是**裁决**（2026-10-15 补，M2 冻结 §8 修订 R-1）：词汇与
 		// `idx read` 的头行一致。在它出现之前这条断言只能写 "STALE …"——
 		// 而行标签恰好也叫 STALE，于是"干净索引首行是 CLEAN"从未被验证过。
-		"CLEAN 覆盖 HEAD（" + head + "） | 覆盖集合 1 个文件",
+		"CLEAN 覆盖集合与 HEAD 一致（索引建于 " + head + "） | 覆盖集合 1 个文件",
 		"STALE        漂移 0 个       -",
 		"MISSING      缺条目 0 个     -",
 		"ORPHAN       幽灵条目 0 个   -",
@@ -516,6 +516,45 @@ func TestStatusClean(t *testing.T) {
 		if ls[i] != w {
 			t.Errorf("第 %d 行:\n  实际 %q\n  期望 %q", i+1, ls[i], w)
 		}
+	}
+}
+
+// TestVerdictLineNamesTheBuildPoint 是冻结修订 R-8 的判据（2026-10-15 真机审查）。
+//
+// 病灶：`<src_id>` 是**索引的建点**，而写入 `INDEX.md` 的那次提交本身就会让 HEAD
+// 前进一格。旧措辞 `CLEAN 覆盖 HEAD（75104703…）` 于是与 `git rev-parse HEAD`
+// （509ae47f）对不上——一行**字面撒谎**的总结，读者得自己写一段解释。
+//
+// 两条断言：① 建点不再被叫作 HEAD；② 现场标识与建点不同时**两个哈希都要出现**
+// （只删谎话、不补信息是半个修复）。
+func TestVerdictLineNamesTheBuildPoint(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package main\n")
+	head := f.commit("init")
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
+
+	// 索引自身入库：HEAD 前进一格，而覆盖集合里的文件一个都没变 → 干净索引。
+	// 这正是真机上那一步（`chore(index): 接入 idx 代码索引`），也是旧措辞翻车的地方。
+	f.write("logo.png", "\x89PNG\r\n\x1a\n")
+	next := f.commit("chore(index): 接入索引")
+
+	code, out, _ := f.run("status")
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0（索引自身的提交不是漂移）\n%s", code, out)
+	}
+	first := lines(out)[0]
+	if strings.Contains(first, "覆盖 HEAD（") {
+		t.Errorf("裁决行不许把索引建点叫作 HEAD（R-8）：%q", first)
+	}
+	want := "CLEAN 覆盖集合与 HEAD 一致（索引建于 " + head + "，当前 HEAD " + next + "） | 覆盖集合 1 个文件"
+	if first != want {
+		t.Errorf("裁决行:\n  实际 %q\n  期望 %q", first, want)
+	}
+
+	// read 的头行是同一个模板（agent 读索引的入口，MCP 的 idx_read 就用它），一起对。
+	_, rout, _ := f.run("read", "a.go")
+	if !strings.HasPrefix(rout, "CLEAN 覆盖集合与 HEAD 一致（索引建于 "+head+"，当前 HEAD "+next+"）") {
+		t.Errorf("read 头行与 status 不同源（R-8）:\n%s", rout)
 	}
 }
 
@@ -676,7 +715,7 @@ func TestReadCleanIsByteIdenticalToIndex(t *testing.T) {
 		t.Fatalf("exit = %d，期望 0\nstdout:\n%s\nstderr:\n%s", code, out, errb)
 	}
 	ls := lines(out)
-	wantHead := fmt.Sprintf("CLEAN 覆盖 HEAD（%s） | 覆盖集合 2 个文件 | 请求 2 个，已变 0 个", head)
+	wantHead := fmt.Sprintf("CLEAN 覆盖集合与 HEAD 一致（索引建于 %s） | 覆盖集合 2 个文件 | 请求 2 个，已变 0 个", head)
 	if ls[0] != wantHead {
 		t.Errorf("头行:\n  实际 %q\n  期望 %q", ls[0], wantHead)
 	}
@@ -715,7 +754,7 @@ func TestReadReportsUncommittedChange(t *testing.T) {
 		t.Fatalf("exit = %d，期望 1\nstdout:\n%s\nstderr:\n%s", code, out, errb)
 	}
 	ls := lines(out)
-	wantHead := fmt.Sprintf("STALE 覆盖 HEAD（%s） | 覆盖集合 2 个文件 | 请求 2 个，已变 1 个（未提交）", head)
+	wantHead := fmt.Sprintf("STALE 覆盖集合与 HEAD 一致（索引建于 %s） | 覆盖集合 2 个文件 | 请求 2 个，已变 1 个（未提交）", head)
 	if ls[0] != wantHead {
 		t.Errorf("头行:\n  实际 %q\n  期望 %q", ls[0], wantHead)
 	}

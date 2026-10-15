@@ -240,8 +240,8 @@ func statusVerdictLine(l2 bool, p *project, s *snapshot, rep drift.Report) strin
 		return fmt.Sprintf("STALE 未覆盖 %s（%s → %s） | 覆盖集合内 %d 个文件已变\n",
 			p.stateWord(), p.marker.SrcID, s.head, len(rep.Stale))
 	default:
-		return fmt.Sprintf("CLEAN 覆盖 %s（%s） | 覆盖集合 %d 个文件\n",
-			p.stateWord(), p.marker.SrcID, len(s.covered))
+		return fmt.Sprintf("CLEAN 覆盖集合与 %s 一致%s | 覆盖集合 %d 个文件\n",
+			p.stateWord(), coverPointClause(p, s), len(s.covered))
 	}
 }
 
