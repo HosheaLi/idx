@@ -1,21 +1,21 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"abc1234def5678901234567890abcdef12345678","cov":"34f7682fd3bc"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"16531a17acc2284c32ce6360ca636a2a365cd2d5","cov":"34f7682fd3bc"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
 ## .github/workflows/ci.yml 73d8b5a2fc5a
 
-## ARCHITECTURE.md 9037384fc2df
+## ARCHITECTURE.md 3ffcc5f22a90
 
-## CONTEXT.md 85add7307189
+## CONTEXT.md e505a7883f61
 
-## PRD.md 591090a9b4ea
+## PRD.md 83e49160b18c
 
-## README.md 0b98970a050d
+## README.md 3f6edfa80dfc
 
-## TESTING.md 7eeb05a427d2
+## TESTING.md f06a869a3cfe
 
 ## cmd/idx-mcp/main.go e4bdf065a165
 
@@ -27,19 +27,19 @@
 
 ## docs/adr/README.md fb7a9c846c99
 
-## docs/plan/M1-phase1-接口冻结.md 0ec7bd45f609
+## docs/plan/M1-phase1-接口冻结.md 96a022c8265b
 
 ## docs/plan/M1.5-接口冻结.md b3adb1877017
 
-## docs/plan/M2-接口冻结.md 9f49bc43ff28
+## docs/plan/M2-接口冻结.md 8e0e5b62acab
 
 ## docs/plan/M2-端到端演练.py 26e96a4e9adb
 
-## docs/plan/M2.5-端到端演练.py b37447e8c1b2
+## docs/plan/M2.5-端到端演练.py cf9ab86a9687
 
 ## docs/plan/M3-svn.md 775c4c5c3c32
 
-## docs/plan/M4-MCP.md ef4ed4d61cd2
+## docs/plan/M4-MCP.md 05f9eb7fce10
 
 ## docs/research/00-调研总结.md 479a4ddff819
 
@@ -121,15 +121,15 @@
 
 ## internal/cmd/cli.go c2c5c2df47f6
 
-## internal/cmd/cli_test.go 31404ed1f74c
+## internal/cmd/cli_test.go 11f11d1c4820
 
 ## internal/cmd/config.go 9f07f6e6fb41
 
 ## internal/cmd/generate.go 41bd562d0c1a
 
-## internal/cmd/init.go 29a3a8d305f9
+## internal/cmd/init.go 5f3ec4cf117b
 
-## internal/cmd/init_test.go bb1f8d2ff237
+## internal/cmd/init_test.go 24f972ec41a4
 
 ## internal/cmd/json.go 1cc4c9099ad6
 
@@ -149,9 +149,9 @@
 
 ## internal/cmd/repos_test.go 1848653ef436
 
-## internal/cmd/status.go 021739b17ede
+## internal/cmd/status.go 76c1caa591f7
 
-## internal/cmd/status_state_test.go c7bb1bbd13d8
+## internal/cmd/status_state_test.go 8604b432a1c5
 
 ## internal/cmd/svn_test.go 8f904ad4d8b1
 
@@ -281,13 +281,13 @@
 
 ## internal/mcpserver/mcpserver.go 347b2504314a
 
-## internal/mcpserver/mcpserver_test.go 873350d74bae
+## internal/mcpserver/mcpserver_test.go 113fd2006f96
 
-## internal/mcpserver/serve_test.go dd6e5a085792
+## internal/mcpserver/serve_test.go 08e75f2c7371
 
-## internal/mcpserver/tools.go a20c8799169c
+## internal/mcpserver/tools.go 1514825aaacb
 
-## internal/mcpserver/tools_test.go 7d41a3acba1c
+## internal/mcpserver/tools_test.go f944b2174efb
 
 ## internal/modelfile/cache.go 09cfdc52df6a
 
