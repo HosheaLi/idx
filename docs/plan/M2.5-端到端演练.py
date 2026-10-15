@@ -19,7 +19,10 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = "~/code/idx"
+# 仓库根从脚本位置推导（本脚本在 <root>/docs/plan/ 下）。
+# **不写死本机路径**：这个演练的卖点是"任一人可复跑"，写死路径会让它在别人机器上
+# 直接失效；也违反本项目"规则里不出现本机事实"的口径（I7′）。
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BIN_DIR = tempfile.mkdtemp(prefix="idxbin-")
 IDX = os.path.join(BIN_DIR, "idx")
 MCP = os.path.join(BIN_DIR, "idx-mcp")

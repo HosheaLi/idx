@@ -180,8 +180,8 @@ exec.Command("git", "clone", "file://"+srcDir, dstDir)
 **垂直切片，不是水平切片**：一个测试 → 一份实现 → 下一片。
 不做"先把测试全写完再写实现"——那验证的是想象出来的行为。
 
-**下表 13 个切片**全部属于 **M1**（确定性层 + 三个只读子命令）。
-M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片在 M2 开工时另立。
+**下表 39 行**（编号 1–35 + 6b–6e）横跨 M1 → M4 与两处补丁。M1 是"确定性层 + 三个只读子命令"，
+M2 起才有模型调用（`entry` 与 `modelfile` 的切片在 M2 开工时另立，现已全部完成）。
 
 > 状态：✅ 完成 ｜ 🟡 部分（括号里写明缺什么）｜ ⬜ 未开始。
 
@@ -193,10 +193,10 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | 4 | `source.Identify()` + `source.Files()` | git backend：`rev-parse` + `ls-tree -r -l`；**契约测试先立住**（§4.0） | M1 | ✅ 契约测试已立住（git 全绿，含 `rev` 语义、含空格/中文路径语料、子目录与 worktree 集成） |
 | 5 | `drift.Classify` | §9.2 的六种状态 | M1 | ✅ 已完成（纯函数 100%；前置门 `Precheck` 同批落地，文案逐字节测） |
 | 6 | `source.Changed(idx)` | git backend：`diff --name-only` + 未跟踪 + `cat-file -e` 探活；**含 racy 冷路径** | M1 | ✅ 已完成（`--end-of-options`、空 rev 报错；探活**改用 `rev-parse --verify --quiet <id>^{commit}`**——Apple Git 2.54 的 `cat-file -e` 对缺失对象返回 **128** 而非 1，按退出码分不开"对象不在本副本"与"git 故障"） |
-| 6b | `statcache` | 热 122ms / 冷 324ms；**缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。**缓存损坏只能变慢，不能改变结论** | M1 | ✅ 已完成（92.6%；实测 6,804 文件 clone 态：热 **146.7ms** / 冷 **302.3ms**；缓存摘要改全 0 后结论逐字节不变） |
+| 6b | `statcache` | **缓存只用于证伪**——命中且摘要==基线才跳过哈希，否则重新哈希。热/冷成本见 [METRICS](docs/METRICS.md)（原型期 122/324ms → 当前 77.6/285.1ms） | M1 | ✅ 已完成（92.6%；M1 期 6,804 文件 clone 态实测：热 **146.7ms** / 冷 **302.3ms**；缓存摘要改全 0 后结论逐字节不变） |
 | 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | M1 | ✅ 已完成（随切片 3；`status --why` 计数 `DIGEST_MISSING`，E2E 钉住） |
-| 6d | `source.CoveredBy(idx, covered)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：集合内摘要比对 | M1 | 🟡 契约已覆盖（含「没提交仍为 true」与集合外变化不影响）；dir 待 M1.5 |
-| 6e | `source.Read(rev, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | 🟡 契约已覆盖 git；dir/svn 待 M1.5 / M3 |
+| 6d | `source.CoveredBy(idx, covered)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：集合内摘要比对 | M1 | ✅ 已完成（契约对 git/dir/svn 三方全绿。dir 于 M1.5、svn 于 M3 交付；本行原写"dir 待 M1.5"，已于 2026-10-15 更新） |
+| 6e | `source.Read(rev, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | ✅ 已完成（三个 backend 全绿：dir 随 M1.5、svn 随 M3；本行原写"dir/svn 待 M1.5 / M3"，已于 2026-10-15 更新） |
 | 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ✅ 已完成（**裁决行 + 六行**恒打印——裁决行 2026-10-15 补，见切片 35；`--why` / `--excluded` / `--worktree`；E2E 逐行断言） |
 | 8 | `idx read` | 新鲜度先于内容输出 | M1 | ✅ 已完成（§1.1 逐字节：头行 4 种 + 明细 4 种 + 条目原样块；L1＋被请求路径的 L1′） |
 | 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ✅ 已完成（死锁回归 E2E 含**反面断言**：`git add` 后 `verify` exit 0，同一时刻 `status --worktree` 必须报漂移） |
@@ -221,7 +221,7 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | 28 | `idx cache gc\|stat`（G3） | 管内容寻址缓存；只删"永不命中"的；`stat.tsv` 只报不删 | M2.5 | ✅ 已完成（6 条测试；`stat` 不创建目录） |
 | 29 | `idx status --json`（G1） | 信封 + 15 个 data 字段 + J1–J7；**失败路径也出 JSON** | M2.5 | ✅ 已完成（17 条测试，含 4 条逐字节黄金样例） |
 | 30 | `idx verify --deep`（G10） | 只机械断言 I1/I2/I3；六条运行间性质**恒报 UNVERIFIABLE** | M2.5 | ✅ 已完成（`internal/invariant` 100%，38 条用例；三条变异验证） |
-| 31 | `svnsrc`（M3） | `Source` 的第三个实现 + 同一套契约 + `svn status -q` 性能实测（PRD D6） | M3 | ✅ 已完成（契约 11 PASS + 1 SKIP；88.9%；性能结论见 [M3-svn.md](docs/plan/M3-svn.md)） |
+| 31 | `svnsrc`（M3） | `Source` 的第三个实现 + 同一套契约 + `svn status -q` 性能实测（PRD T6） | M3 | ✅ 已完成（契约 11 PASS + 1 SKIP；88.9%；性能结论见 [M3-svn.md](docs/plan/M3-svn.md)） |
 | 32 | `svn` 的 CLI 接线 | L1 是**快照**语义（pristine）、L2 才看工作区；`--rev` 显式拒绝 | M3 | ✅ 已完成（2 条 E2E：全链路 + 覆盖集合只含受控文件；**接线错在契约外**，所以我另写了两条 E2E） |
 | 33 | `internal/mcpserver`（M4） | MCP 只读三工具，薄包装 `cmd.Main`；**不可能拿到没有新鲜度头的条目** | M4 | ✅ 已完成（96.6%，35 条测试；5 次变异 + 真二进制冒烟） |
 | 34 | **R9 补口：钩子写绝对路径 + 工具缺失放行** | 钩子内写 `os.Executable()` 的绝对路径（含 shell 引号）；二进制缺失/不可执行 → 警告 + exit 0 | 补丁 | ✅ 已完成（4 条用例：真跑钩子于剥离 PATH 的环境、缺失/不可执行两条分支、引号表；另修 `M2.5-端到端演练.py` 的钩子断言） |
@@ -256,7 +256,7 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 > | ① 全绿 + 纯函数包 ≥90% | `drift` **100%**、`indexfile` **99.0%**、`coverage` **96.1%**、`statcache` **92.6%**、`gitrepo` 88.7%（集成为主，按 §3 不追行数）；`gofmt -l` 空、`go vet ./...` 干净 |
 > | ② 真实仓库上三命令可用 | 进程内 E2E 22 条 + 二进制级 shell 演练（干净／改动／`git add`／提交后／无 INDEX.md／非 git 目录／用法错误各分支的 stdout 与 exit code 逐条核对） |
 > | ③ 契约测试（只对 git） | `sourcetest` 对 git backend 全绿，切片 4 的集成场景（`file://` 克隆、`gc --prune=now`、子目录调用、worktree、`--depth=1`）全绿 |
-> | ④ 完整 `status` ≤150ms | **6,804 文件 `file://` clone 态仓库：中位数 96.7ms**（7 样本 94.3–118.1ms）。同仓 `--worktree`（L2）：冷 302.3ms / 热 146.7ms（PRD R4 的 clone 态上限 1s） |
+> | ④ 完整 `status` ≤150ms | **M1 期（2026-10-13）**：6,804 文件 `file://` clone 态仓库中位数 **96.7ms**（7 样本 94.3–118.1ms）。同仓 `--worktree`（L2）：冷 302.3ms / 热 146.7ms。**当前值见 [METRICS §1](docs/METRICS.md)（2026-10-15：101.7ms）**——两天的数不同是机器状态差异，不是回归 |
 >
 > 复现：`go test ./...` 与 `IDX_PERF=1 go test ./internal/cmd/ -run TestStatusPerformance -v`
 > （性能夹具按 §5 的夹具纪律：真实形态目录树 + `file://` 克隆 + 逐条打印子进程清单）。

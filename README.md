@@ -9,8 +9,10 @@
 生成层已落地：条目从"骨架"变成带 `F`/`R`/`A`/`S` 的**真条目**，模型层（OpenAI 兼容）
 + 内容寻址缓存 + 三条机械闸门 + 变更五分类 + 固定预算重写全部可用。
 状态输出同时提供文本（**第 1 行是裁决**，其后六行恒打印）与 `--json`（`{success,data,error,meta}`）。
-实测 6,804 文件：git 的完整 `status` 中位数 **79.8ms**（门槛 150ms）；
-无 VCS 目录的 `status` 冷 **234.9ms** / 热 **65.6ms**（门槛 500 / 300ms）。
+实测 6,804 文件：git 的完整 `status` 中位数 **101.7ms**（门槛 150ms）；
+无 VCS 目录的 `status` 冷 **285.1ms** / 热 **77.6ms**（门槛 500 / 300ms）。
+**所有数字与门槛的唯一来源是 [docs/METRICS.md](docs/METRICS.md)**（含日期、机器、复现命令）——
+本文只引用，不复述口径。
 切片状态与里程碑判据见 [TESTING §5.1](TESTING.md)；四轮接口冻结与决策记录（含 M2 的 D1–D42、
 M4 的 N1–N8）见 [docs/plan/](docs/plan/M2-接口冻结.md)。
 
@@ -63,19 +65,27 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 
 ## 文档
 
+> **数字只在一处**：任何性能/规模/成本数字的权威是 [docs/METRICS.md](docs/METRICS.md)
+> （带日期、机器、复现命令；§6 有旧值 → 当前值的对照表）。本 README 只引用，不复述口径。
+> 包清单、命令面、配置键、退出码由 `make doc-check` 与代码双向比对——**文档说错话会让 `make check` 红**。
+
 | 读什么 | 何时读 |
 |---|---|
-| [PRD.md](PRD.md) | 要什么、为什么、验收标准 |
+| [PRD.md](PRD.md) | 要什么、为什么、验收标准（R1–R11 + 非目标 + 待办 T1–T9） |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 怎么做：命令面、格式、模型层、闸门、更新策略 |
-| [TESTING.md](TESTING.md) | 怎么测：TDD 循环、seam 定义、切片计划 |
+| [TESTING.md](TESTING.md) | 怎么测：TDD 循环、seam 定义、切片状态 |
 | [CONTEXT.md](CONTEXT.md) | 术语表——**含已废弃的说法，看到就改** |
+| [docs/METRICS.md](docs/METRICS.md) | **数字的唯一来源**（含"哪些数字没有 Go 侧证据"） |
 | [docs/research/](docs/research/) | 调研档案（冻结）。想知道"某个数字怎么测出来的"读它 |
 | [docs/adr/](docs/adr/) | 架构决策记录。**想知道"为什么不是另一个方案"读它** |
+| [docs/plan/](docs/plan/) | 里程碑决策账本（M2–M4）；M1/M1.5 已归档到 [archive/](docs/plan/archive/) |
+| [docs/DOC-MAP.md](docs/DOC-MAP.md) | 文档地图、单一事实源与冲突清单（提案；执行完即删） |
 
 ## 仓库结构
 
 ```
 cmd/idx/                  CLI 入口（只做参数解析与装配）        ← 已完成
+cmd/idx-mcp/              MCP 只读服务端入口                    ← 已完成（M4）
 internal/
   indexfile/              INDEX.md 标记与条目的解析与序列化（纯函数）  ← 已完成（v4）
   source/                 Source 接缝（数据源无关）              ← 已完成（git + svn + dir）
@@ -93,10 +103,15 @@ internal/
   localcfg/               本机配置 ~/.config/idx/config.toml
   invariant/              I1/I2/I3 的机械检查（verify --deep 用）  ← 已完成（M2.5，100%）
   mcpserver/              MCP 只读服务端（薄包装 cmd.Main）          ← 已完成（M4，96.6%）
+  doccheck/               文档 ↔ 代码一致性（make doc-check）        ← 已完成
   cmd/                    子命令的装配与输出契约
+docs/METRICS.md           数字的唯一来源（性能/规模/成本）
 docs/research/            调研档案 + 一次性验证脚本
 docs/plan/                里程碑实施计划与接口冻结记录
 ```
+
+> 包清单由 `make doc-check` 与 `go list ./...` 双向比对：这份树与
+> [ARCHITECTURE §10](ARCHITECTURE.md) 的树漏一个包、或多写一个不存在的包，`make check` 都会红。
 
 ## 开发
 
@@ -133,7 +148,9 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）在测试之后跑�
 | `svn` | `svn` CLI | ✅ 已完成（M3）：契约套件同一套（11 PASS + 1 SKIP——svn 无 submodule 概念）；**D6 的担心未被实测支持**：`svn status -q` 在 6,602 文件上是 **34.9ms**，比 git 的 L2（122ms 热）还快，真正的成本大头是"摘要必须读内容"。见 [M3-svn.md](docs/plan/M3-svn.md) |
 
 > **「我拿到一个项目，它没有 git 也没有 svn」** 是最高频的场景，也是 `dir` backend 存在的理由。
-> 实测无 VCS 的漂移检测：热路径 **122ms** / 冷路径 **324ms**（6,616 文件 / 69MB），可行。
+> **无 VCS 可行性的原始实测**（原型期 Python，6,616 文件）：热 **122ms** / 冷 **324ms**。
+> ⚠️ 那是**可行性证据，不是当前实现的值**——Go 实现在 6,804 文件上是热 77.6ms / 冷 285.1ms
+> （[METRICS §1](docs/METRICS.md)，2026-10-15）。两者口径不同，别混用。
 > 见 [ADR-0003](docs/adr/0003-VCS-无关化.md)。
 
 ## 已知限制（不假装已解决）

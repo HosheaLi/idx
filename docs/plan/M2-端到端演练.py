@@ -19,7 +19,10 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-ROOT = "~/code/idx"
+# 仓库根从脚本位置推导（本脚本在 <root>/docs/plan/ 下）。
+# **不写死本机路径**：这个演练的卖点是"任一人可复跑"，写死路径会让它在别人机器上
+# 直接失效；也违反本项目"规则里不出现本机事实"的口径（I7′）。
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BIN = os.path.join(tempfile.mkdtemp(prefix="idxbin-"), "idx")
 
 
@@ -139,11 +142,14 @@ def main():
 
     # ② status / verify / read
     out = run(["status"], repo, env).stdout
-    assert out.splitlines()[0].startswith("STALE        漂移 0 个"), out
+    # 2026-10-15：status 的第 1 行改为**裁决行**（接口冻结 §8 修订 R-1），
+    # 六行报告从第 2 行起。断言两行：裁决 CLEAN，且 STALE 行标签的计数仍为 0。
+    assert out.splitlines()[0].startswith("CLEAN 覆盖"), out
+    assert out.splitlines()[1].startswith("STALE        漂移 0 个"), out
     run(["verify"], repo, env)
     read = run(["read", "a.go"], repo, env).stdout
     assert read.splitlines()[0].startswith("CLEAN"), read
-    print("② status=STALE 0 / verify exit 0 / read 首行 CLEAN")
+    print("② status 首行 CLEAN / 六行 STALE 0 / verify exit 0 / read 首行 CLEAN")
 
     # ③ 增量：只处理漂移文件，且不重复调用模型
     with open(os.path.join(repo, "a.go"), "w") as f:
@@ -179,7 +185,10 @@ def main():
     assert len(Fake.calls) == before, "无变化的 sync 不该调用模型"
     assert open(os.path.join(repo, "INDEX.md")).read() == doc1, "无变化的 sync 必须逐字节相同"
     out = run(["status"], repo, env).stdout
-    assert out.splitlines()[0].startswith("STALE        漂移 0 个"), out
+    # 2026-10-15：status 的第 1 行改为**裁决行**（接口冻结 §8 修订 R-1），
+    # 六行报告从第 2 行起。断言两行：裁决 CLEAN，且 STALE 行标签的计数仍为 0。
+    assert out.splitlines()[0].startswith("CLEAN 覆盖"), out
+    assert out.splitlines()[1].startswith("STALE        漂移 0 个"), out
     print("④ sync（无变化）：0 次调用、INDEX.md 逐字节相同、status 仍 CLEAN")
 
     # ⑤ 缓存：关掉服务仍能 sync --all（§5.4 的唯一可测形式）

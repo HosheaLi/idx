@@ -34,6 +34,11 @@ jobs:
       - name: 静态检查
         run: make vet
 
+      # 文档事实一致性：包清单 / 命令面 / 配置键 / 退出码 / MCP 工具描述 / 数字事实源。
+      # 它也包含在 `make cover` 的 `go test ./...` 里，单独列一步是为了让失败一眼可辨。
+      - name: 文档事实一致性
+        run: make doc-check
+
       - name: 测试与覆盖率
         run: make cover
 

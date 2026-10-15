@@ -3,12 +3,12 @@
 
 GO ?= go
 
-.PHONY: all check fmt vet test cover build perf clean
+.PHONY: all check fmt vet test doc-check cover build perf clean
 
 all: check
 
-# check 是提交前的最小闭环：格式 + 静态检查 + 全量测试。
-check: fmt vet test
+# check 是提交前的最小闭环：格式 + 静态检查 + **文档事实一致性** + 全量测试。
+check: fmt vet doc-check test
 
 fmt:
 	@unformatted=$$(gofmt -l .); \
@@ -19,6 +19,12 @@ fmt:
 
 vet:
 	$(GO) vet ./...
+
+# doc-check：文档里的事实必须与代码一致——包清单（ARCHITECTURE 与 README 两份树）、
+# 命令面、配置键、退出码、MCP 工具描述，外加数字的唯一来源 docs/METRICS.md 还在不在。
+# 它就是 internal/doccheck 里的测试，所以 `go test ./...`（CI 的 make cover）也会跑到它。
+doc-check:
+	$(GO) test ./internal/doccheck/ -v
 
 test:
 	$(GO) test ./...
