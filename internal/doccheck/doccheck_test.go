@@ -356,3 +356,64 @@ func Test数字事实源存在且门槛一致(t *testing.T) {
 		}
 	}
 }
+
+// ── ⑦ 文档相对链接 ─────────────────────────────────────────────────
+
+var (
+	reMarkdownLink = regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)\)`)
+	reFenced       = regexp.MustCompile("(?ms)^```.*?^```")
+)
+
+// Test文档相对链接可解析 钉住"仓库内 md 的相对链接都能解析"。
+//
+// 为什么有这条：2026-10-15 的文档整合清出 13 条死链，其中 7 条是 M1/M1.5 归档时
+// 相对层级少写了一层 `../`（`docs/plan/archive/` 引根文件要写 `../../../`）。
+// 归档已经过去很久，**没有任何检查抓到它们**——它们只是静默腐烂，直到有人手工点。
+// 判据做成测试的理由同包文档：脚本写不出"两侧都查过"，测试可以。
+//
+// 不检查（有意）：外链（`http(s)://`、`mailto:`）、纯锚点（`#…`）、代码块里的示例链接、
+// 以及锚点是否真存在于目标文件（那是渲染器的事，机械判定会在中文标题上误报）。
+func Test文档相对链接可解析(t *testing.T) {
+	root := repoRoot(t)
+	var checked int
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(path) != ".md" {
+			return nil
+		}
+		body := strings.ReplaceAll(readFile(t, path), "\r\n", "\n")
+		body = reFenced.ReplaceAllString(body, "\n") // 代码块里的路径不是链接
+		for _, m := range reMarkdownLink.FindAllStringSubmatch(body, -1) {
+			target := m[1]
+			if strings.Contains(target, "://") || strings.HasPrefix(target, "#") ||
+				strings.HasPrefix(target, "mailto:") {
+				continue
+			}
+			target, _, _ = strings.Cut(target, "#") // 只看文件部分
+			if target == "" {
+				continue
+			}
+			checked++
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), target)); err != nil {
+				rel, _ := filepath.Rel(root, path)
+				t.Errorf("%s 里的相对链接解析不到：%s（相对层级写错了？）", rel, target)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("遍历仓库失败：%v", err)
+	}
+	// 反向：一条链接都没扫到说明正则与语料脱节了，这条检查已经失效。
+	if checked < 50 {
+		t.Fatalf("只检查到 %d 条相对链接——正则与文档脱节了，检查本身失效", checked)
+	}
+}

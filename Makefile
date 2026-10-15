@@ -21,7 +21,8 @@ vet:
 	$(GO) vet ./...
 
 # doc-check：文档里的事实必须与代码一致——包清单（ARCHITECTURE 与 README 两份树）、
-# 命令面、配置键、退出码、MCP 工具描述，外加数字的唯一来源 docs/METRICS.md 还在不在。
+# 命令面、配置键、退出码、MCP 工具描述、数字的唯一来源 docs/METRICS.md 还在不在，
+# 以及仓库内 md 的相对链接能不能解析。
 # 它就是 internal/doccheck 里的测试，所以 `go test ./...`（CI 的 make cover）也会跑到它。
 doc-check:
 	$(GO) test ./internal/doccheck/ -v

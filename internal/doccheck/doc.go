@@ -1,5 +1,6 @@
 // Package doccheck 把文档里的事实钉在代码上：包清单、命令面、配置键、退出码、
-// MCP 工具描述，以及数字事实源（docs/METRICS.md）的存在与门槛一致。
+// MCP 工具描述、数字事实源（docs/METRICS.md）的存在与门槛一致，以及仓库内
+// md 的相对链接可解析（13 条死链曾静默腐烂，2026-10-15 补上）。
 //
 // 它是 `make doc-check` 的全部内容，也随 `go test ./...` 进 `make check`（与 CI 同源）。
 //

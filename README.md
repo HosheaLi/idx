@@ -213,7 +213,8 @@ make perf                # 性能验收：按 TESTING §5 的夹具纪律建大�
 
 ```bash
 go test ./... -cover     # 测试（纯函数包门槛 ≥90%，是评审口径不是 CI 断言）
-go test ./internal/doccheck/ -v   # 文档 ↔ 代码一致性：包清单 / 命令面 / 配置键 / 退出码 / MCP 描述
+go test ./internal/doccheck/ -v   # 文档 ↔ 代码一致性：包清单 / 命令面 / 配置键 / 退出码 /
+                                  # MCP 工具描述 / 数字事实源 / md 相对链接
 ```
 
 改动走 TDD：RED → FAIL → GREEN → PASS → IMPROVE → Verify。完整流程与 seam 定义见 [TESTING.md](TESTING.md)。
