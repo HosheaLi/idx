@@ -44,6 +44,10 @@ PRD §7 第 3 条成功判据是"**陈旧不会静默发生**"。它的保证范
 ### `idx_read`
 
 - **描述**：读取索引条目：新鲜度先于内容（第一行恒为 CLEAN/STALE 等新鲜度头，其后是分隔线与条目正文）。等价于 `idx read --repo REPO PATH…`。
+  > **2026-10-15 修订（字段图例）**：真机审查里 58/393 条职责被截断，读者只看到半句
+  > `F!: …`，而没有任何地方说这个词是什么意思——**读法的成本该由描述吸收**，不是让
+  > agent 去翻仓库文档。新描述（与 `tools.go` 逐字一致）：
+  > `读取索引条目：新鲜度先于内容（第一行恒为 CLEAN/STALE 等新鲜度头，其后是分隔线与条目正文）。字段：F 职责、S 约束、A 对外契约、R 关系；F! 表示职责超长被截断（尾部已丢，别当完整），S? 表示模型推断（须自己核实）。等价于 idx read --repo REPO PATH…。`
 - **inputSchema**
 
 ```json
@@ -55,6 +59,11 @@ PRD §7 第 3 条成功判据是"**陈旧不会静默发生**"。它的保证范
 - **描述**：漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定七行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/FAILED/EXCLUDED。等价于 `idx status --repo REPO`。
   > **2026-10-15 修订**：原描述写"固定六行"。第 1 行裁决是那时补的（M2 冻结 §8 修订 R-1）
   > ——在此之前，干净索引的工具结果第 1 行是 `STALE` 行标签，**agent 会把干净索引读成陈旧**。
+  > **2026-10-15 修订（边界口径）**：同一份真机报告里，agent 还要自己写一段解释
+  > `覆盖 HEAD（75104703…）` 与 `git rev-parse HEAD`（`509ae47f`）为什么不一样，
+  > 以及 58 条 `F!`、163 个后缀外文件**在 MCP 面上结构性看不到**（本工具的 schema
+  > 只收 `repo`，`--why`/`--excluded` 是 CLI 的旗标）。两件事都在描述里给出口径与下钻命令：
+  > `漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定七行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/FAILED/EXCLUDED。注意第 1 行括号里的哈希是「索引覆盖点」，不是当前 HEAD（索引自身的提交会让 HEAD 前进一格，与 git rev-parse HEAD 不符属正常）。F! 截断与 S? 推断的计数只在 CLI 的 idx status --why 里，后缀非白名单等排除明细在 idx status --excluded。等价于 idx status --repo REPO。`
 - **inputSchema**
 
 ```json

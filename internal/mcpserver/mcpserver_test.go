@@ -27,8 +27,8 @@ func run(msg string) (string, bool) {
 const (
 	defaultProtocolVersion = "2025-06-18"
 
-	readDescription   = "读取索引条目：新鲜度先于内容（第一行恒为 CLEAN/STALE 等新鲜度头，其后是分隔线与条目正文）。等价于 idx read --repo REPO PATH…。"
-	statusDescription = "漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定七行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/FAILED/EXCLUDED。等价于 idx status --repo REPO。"
+	readDescription   = "读取索引条目：新鲜度先于内容（第一行恒为 CLEAN/STALE 等新鲜度头，其后是分隔线与条目正文）。字段：F 职责、S 约束、A 对外契约、R 关系；F! 表示职责超长被截断（尾部已丢，别当完整），S? 表示模型推断（须自己核实）。等价于 idx read --repo REPO PATH…。"
+	statusDescription = "漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定七行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/FAILED/EXCLUDED。注意第 1 行括号里的哈希是「索引覆盖点」，不是当前 HEAD（索引自身的提交会让 HEAD 前进一格，与 git rev-parse HEAD 不符属正常）。F! 截断与 S? 推断的计数只在 CLI 的 idx status --why 里，后缀非白名单等排除明细在 idx status --excluded。等价于 idx status --repo REPO。"
 	verifyDescription = "门禁语义的只读校验：只用「提交↔提交」覆盖谓词，不碰工作区；覆盖到 HEAD 时 exit 0 且无输出，落后提交时 exit 1 并给出结论行。等价于 idx verify --repo REPO。"
 
 	repoOnlySchema = `{"type":"object","properties":{"repo":{"type":"string","description":"项目路径；省略时用服务进程的工作目录"}}}`
