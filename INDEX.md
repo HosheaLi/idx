@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"93eba127b3aa717e33c08b202b815d83cc84a91b","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"fe8b57b9cbb4ce71b6ca8fad682f39eeea027392","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -25,7 +25,7 @@
 
 ## docs/DOC-POLICY.md 417186ba04e8
 
-## docs/METRICS.md 84846471cd01
+## docs/METRICS.md 71126ac0588f
 
 ## docs/adr/0002-工作区谓词与-racy-git.md 37e10b24cd9f
 
