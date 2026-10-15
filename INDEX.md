@@ -1,0 +1,348 @@
+# 代码索引
+
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"3c4070318493ef2a9bd7982212abab2e003d8967","cov":"34f7682fd3bc"} -->
+
+> 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
+> 或先跑 `idx status`。
+
+## .github/workflows/ci.yml 42ca244bf17e
+
+## ARCHITECTURE.md 9037384fc2df
+
+## CONTEXT.md 85add7307189
+
+## PRD.md 591090a9b4ea
+
+## README.md f3afb9a051fc
+
+## TESTING.md 7eeb05a427d2
+
+## cmd/idx-mcp/main.go e4bdf065a165
+
+## cmd/idx/main.go 0ce474623546
+
+## docs/adr/0002-工作区谓词与-racy-git.md a6a1e3887097
+
+## docs/adr/0003-VCS-无关化.md fda9872265a6
+
+## docs/adr/README.md fb7a9c846c99
+
+## docs/plan/M1-phase1-接口冻结.md 0ec7bd45f609
+
+## docs/plan/M1.5-接口冻结.md b3adb1877017
+
+## docs/plan/M2-接口冻结.md 9f49bc43ff28
+
+## docs/plan/M2-端到端演练.py 26e96a4e9adb
+
+## docs/plan/M2.5-端到端演练.py b37447e8c1b2
+
+## docs/plan/M3-svn.md 775c4c5c3c32
+
+## docs/plan/M4-MCP.md ef4ed4d61cd2
+
+## docs/research/00-调研总结.md 479a4ddff819
+
+## docs/research/01-aoci项目调研.md 82a174c404b4
+
+## docs/research/02-目标形态与设计.md a9ef6d8298b9
+
+## docs/research/03-自主索引服务设计.md 92edc8bcc52f
+
+## docs/research/04-实验记录.md 470310918819
+
+## docs/research/05-实施方式.md fedcd09c946b
+
+## docs/research/06-字段更新与正确性.md 7707f893ca35
+
+## docs/research/07-M0基准测试结果.md 7e78d015d420
+
+## docs/research/08-真实工程实测.md 1819d9d5c7fc
+
+## docs/research/README.md a2ece2355b12
+
+## docs/research/proto/analyze.py f6165fc43204
+
+## docs/research/proto/analyze2.py c9e7ed7536c5
+
+## docs/research/proto/bench.py 6ff7a80a5657
+
+## docs/research/proto/bench_cloud.py 195aedfd139c
+
+## docs/research/proto/bench_p01.py b57378153ac7
+
+## docs/research/proto/churn.py dd3bf899631e
+
+## docs/research/proto/cloud_results.json a8254824dd36
+
+## docs/research/proto/determinism.py 131e71e2a424
+
+## docs/research/proto/dirsrc.py 88788b70d2d5
+
+## docs/research/proto/dirsrc_results.json b6b950a062e7
+
+## docs/research/proto/flen_results.json 391a1f2984ed
+
+## docs/research/proto/flen_sweep.py 7af90556c9af
+
+## docs/research/proto/idx.py 0542b58b8448
+
+## docs/research/proto/keepfix.json 971dd76202f1
+
+## docs/research/proto/keepfix.py 274655d87307
+
+## docs/research/proto/keepfix2.json 59798ad79566
+
+## docs/research/proto/keepfix2.py cc67bd2bde12
+
+## docs/research/proto/loop_sim.py d61a91f59c6b
+
+## docs/research/proto/p01_results.json 4b662ec2b893
+
+## docs/research/proto/real_results.json 75948252dc1b
+
+## docs/research/proto/real_scan.py 6fe62f795d3d
+
+## docs/research/proto/replay.py f357e923c5d8
+
+## docs/research/proto/replay_p01.py 711d059edbba
+
+## docs/research/proto/results.json 4533f5da9248
+
+## docs/research/proto/verify_fix.py e5a4df5ddb44
+
+## internal/cmd/build.go 0b325e4f483e
+
+## internal/cmd/build_test.go 51bcccc9dc0a
+
+## internal/cmd/cache.go bb5b407dbf71
+
+## internal/cmd/cache_test.go 39271ea43e67
+
+## internal/cmd/cli.go c2c5c2df47f6
+
+## internal/cmd/cli_test.go 31404ed1f74c
+
+## internal/cmd/config.go 9f07f6e6fb41
+
+## internal/cmd/generate.go 41bd562d0c1a
+
+## internal/cmd/init.go 29a3a8d305f9
+
+## internal/cmd/init_test.go bb1f8d2ff237
+
+## internal/cmd/json.go 1cc4c9099ad6
+
+## internal/cmd/json_test.go b3a2e764918e
+
+## internal/cmd/perf_test.go 6037c918b6f6
+
+## internal/cmd/project.go f32ed02655fb
+
+## internal/cmd/read.go 80ed94a53539
+
+## internal/cmd/relation.go cf6a0b9c9db4
+
+## internal/cmd/relation_test.go d4a493a9d3f0
+
+## internal/cmd/repos.go 719fe793e46b
+
+## internal/cmd/repos_test.go 1848653ef436
+
+## internal/cmd/status.go 021739b17ede
+
+## internal/cmd/status_state_test.go c7bb1bbd13d8
+
+## internal/cmd/svn_test.go 8f904ad4d8b1
+
+## internal/cmd/sync.go 1cb901d62948
+
+## internal/cmd/sync_test.go d3e36200a1aa
+
+## internal/cmd/verify.go dfd0334e6dd4
+
+## internal/cmd/verify_deep_test.go 8c4092c6943c
+
+## internal/cmd/walk.go 6d04c25adccc
+
+## internal/coverage/classify.go 9589b0d32532
+
+## internal/coverage/classify_test.go ab3f2f819387
+
+## internal/coverage/fingerprint_test.go 762294dcb2e9
+
+## internal/coverage/rules.go 6d3db58857fc
+
+## internal/coverage/toml.go e589d6598ff9
+
+## internal/coverage/toml_test.go 908212d5b063
+
+## internal/drift/classify_test.go 0d968f7471f7
+
+## internal/drift/drift.go d10fc2b89ebe
+
+## internal/drift/precheck_test.go de28d083fc2b
+
+## internal/entry/contract_test.go 537a9ebc58bd
+
+## internal/entry/gate.go 33545b5810c9
+
+## internal/entry/gate_test.go 1a83b42e5813
+
+## internal/entry/keep_test.go 3ceb3a636ec7
+
+## internal/entry/parse.go 94ca41d7858f
+
+## internal/entry/parse_test.go 0f734457df09
+
+## internal/entry/upgrade.go 24983b4c5afd
+
+## internal/entry/upgrade_test.go fbda1835f7ba
+
+## internal/entry/width.go 8a4977a4fe18
+
+## internal/entry/width_test.go 569646c70247
+
+## internal/extract/classify.go 809eeb2912ba
+
+## internal/extract/classify_test.go bafcc5f69adb
+
+## internal/extract/decl.go 31ab69a58087
+
+## internal/extract/decl_a.go c739b524b15e
+
+## internal/extract/decl_b.go e03cf02ffcc8
+
+## internal/extract/decl_other_test.go 61fdfddc265b
+
+## internal/extract/decl_sample_test.go 0a44f1a55b63
+
+## internal/extract/edge_test.go 0d1ed25a3a6c
+
+## internal/extract/imports.go 387e810686a9
+
+## internal/extract/imports_test.go 4d13b778fb72
+
+## internal/extract/lang.go 5ee760ed0569
+
+## internal/extract/lang_test.go b25174102efb
+
+## internal/extract/lex.go 633ebbc0cd3e
+
+## internal/extract/normalize.go 9c305bf00459
+
+## internal/extract/normalize_test.go 90394f3847b6
+
+## internal/extract/testdata/app/SampleController.java c7eb6f205cce
+
+## internal/extract/testdata/app/SessionManager.swift 93d0b28f3c7d
+
+## internal/extract/testdata/auth/client.py fdd7d84b102c
+
+## internal/extract/testdata/auth/session.go b10283bb4b4d
+
+## internal/extract/testdata/web/user_service.ts 4f3c14f9bf97
+
+## internal/indexfile/body.go a2069ca1db26
+
+## internal/indexfile/body_test.go 26eb4a5e4f1f
+
+## internal/indexfile/doc.go 145d7de8b711
+
+## internal/indexfile/doc_test.go 1265c443e69b
+
+## internal/indexfile/edge_test.go f96793c485ac
+
+## internal/indexfile/entries.go 152f11c40806
+
+## internal/indexfile/entries_test.go 62855473ab9b
+
+## internal/indexfile/format_test.go d0055813e2df
+
+## internal/indexfile/marker.go 09183c9df894
+
+## internal/indexfile/marker_test.go 4ca0fba3c3c0
+
+## internal/indexfile/state.go c798681459aa
+
+## internal/indexfile/state_test.go ccd3252cd57c
+
+## internal/invariant/invariant.go ccb7831b6ad5
+
+## internal/invariant/invariant_test.go d84ab274255c
+
+## internal/localcfg/localcfg.go c2f0f41b575f
+
+## internal/localcfg/localcfg_test.go eb5c60b9cd12
+
+## internal/mcpserver/call.go a8257b344215
+
+## internal/mcpserver/fixture_test.go cdc2c25d72f7
+
+## internal/mcpserver/mcpserver.go 347b2504314a
+
+## internal/mcpserver/mcpserver_test.go 873350d74bae
+
+## internal/mcpserver/serve_test.go dd6e5a085792
+
+## internal/mcpserver/tools.go a20c8799169c
+
+## internal/mcpserver/tools_test.go 7d41a3acba1c
+
+## internal/modelfile/cache.go 09cfdc52df6a
+
+## internal/modelfile/cache_test.go 727dba926d40
+
+## internal/modelfile/client.go aa7f62f2d2aa
+
+## internal/modelfile/client_test.go 8e0df0e25c49
+
+## internal/modelfile/config.go 10e65987533a
+
+## internal/modelfile/edge_test.go 3bd0dbe52312
+
+## internal/modelfile/generator.go 9fd94e87854d
+
+## internal/modelfile/generator_test.go 4335e7a0e27e
+
+## internal/modelfile/modelfile.go 0c6b176da483
+
+## internal/modelfile/prompt.go e6df2772e3bd
+
+## internal/modelfile/prompt_test.go 2bc71e0f1ec7
+
+## internal/source/dirsrc/contract_test.go c129d18de18f
+
+## internal/source/dirsrc/dirsrc.go 22aa8868daa9
+
+## internal/source/dirsrc/dirsrc_test.go b93dacf244b2
+
+## internal/source/gitrepo/gitrepo.go 63ea2e7686f0
+
+## internal/source/gitrepo/gitrepo_test.go a9ee838ffe48
+
+## internal/source/gitrepo/status_test.go 61a42d58ec9b
+
+## internal/source/source.go cc83e68e0d3d
+
+## internal/source/sourcetest/contract.go 4b72643fd476
+
+## internal/source/svnsrc/contract_test.go 773844fcc9ce
+
+## internal/source/svnsrc/internal_test.go 40d2b26b8810
+
+## internal/source/svnsrc/perf_test.go 66d13f6b636b
+
+## internal/source/svnsrc/svnsrc.go d9736f1ff9d7
+
+## internal/source/svnsrc/svnsrc_test.go e296c5b107d9
+
+## internal/statcache/integration_test.go d6657fc17c6e
+
+## internal/statcache/statcache.go 3b33eb7b7d4d
+
+## internal/statcache/statcache_test.go c6369410a3ed
+
+## internal/tomlx/tomlx.go c52ed4ad16b7
+
+## internal/tomlx/tomlx_test.go c5c14291d48b
