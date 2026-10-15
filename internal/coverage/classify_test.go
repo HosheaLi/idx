@@ -332,6 +332,61 @@ func TestEvaluate_BucketInvariant(t *testing.T) {
 	}
 }
 
+// TestEvaluate_WrongExtTop 钉住"后缀非白名单"的**分布**（2026-10-15 真机审查补）：
+// 只给一个总数时，读者无法判断"这 163 个里有没有我的代码"——于是"索引里没有"
+// 被读成"项目里没有"，而那正是 §9.1.2 要防的失败模式。分布是能回答这个问题的最小
+// 信息，且**仍然不列文件名**（§9.1.2 拒绝的是噪声，不是信息）。
+func TestEvaluate_WrongExtTop(t *testing.T) {
+	files := []source.FileMeta{
+		meta("a.png", 10), meta("b.png", 10), meta("c.png", 10), // .png 3
+		meta("Info.plist", 10), meta("Ent.plist", 10), // .plist 2
+		meta("x.xcconfig", 10), // 1
+		meta("LICENSE", 10),    // 无后缀 1
+		meta(".gitignore", 10), // 1
+		meta("a.go", 10),       // covered，不进分布
+	}
+	_, ex := (DefaultRules()).Evaluate(files)
+
+	if ex.WrongExt != 8 {
+		t.Fatalf("WrongExt = %d, want 8", ex.WrongExt)
+	}
+	// 手算的期望：条数降序；同数（1）按后缀名升序 —— ""（无后缀）< gitignore < xcconfig。
+	want := []ExtCount{{"png", 3}, {"plist", 2}, {"", 1}, {"gitignore", 1}, {"xcconfig", 1}}
+	if !reflect.DeepEqual(ex.WrongExtTop, want) {
+		t.Errorf("WrongExtTop = %+v，want %+v", ex.WrongExtTop, want)
+	}
+	if ex.WrongExtKinds != 5 {
+		t.Errorf("WrongExtKinds = %d，want 5（不同后缀的种数）", ex.WrongExtKinds)
+	}
+
+	// 反面断言：分布项里**不许出现文件名或路径**（§9.1.2 拒绝的是噪声，不是信息）。
+	for _, x := range ex.WrongExtTop {
+		if strings.ContainsAny(x.Ext, "/.") {
+			t.Errorf("分布项 %q 看着像路径或带点后缀——分布只报后缀标签", x.Ext)
+		}
+	}
+
+	// 上限：种数超过 wrongExtTopN 时头部截断，但**种数照实报**（"其余 N 种"靠它算）。
+	many := []source.FileMeta{
+		meta("a.aaa", 10), meta("b.bbb", 10), meta("c.ccc", 10),
+		meta("d.ddd", 10), meta("e.eee", 10), meta("f.fff", 10), meta("g.ggg", 10),
+	}
+	_, exMany := (DefaultRules()).Evaluate(many)
+	if len(exMany.WrongExtTop) != wrongExtTopN {
+		t.Errorf("头部长度 = %d，want 上限 %d", len(exMany.WrongExtTop), wrongExtTopN)
+	}
+	if exMany.WrongExtKinds != 7 {
+		t.Errorf("WrongExtKinds = %d，want 7（种数不受头部上限影响）", exMany.WrongExtKinds)
+	}
+	sum := 0
+	for _, x := range exMany.WrongExtTop {
+		sum += x.N
+	}
+	if sum > exMany.WrongExt {
+		t.Errorf("头部之和 %d > 总数 %d", sum, exMany.WrongExt)
+	}
+}
+
 // TestEvaluate_Sorted 钉住输出的确定性：覆盖集合与各桶都按路径字典序排序
 // （E2E 才能逐行断言，两次运行才能字节相同）。
 func TestEvaluate_Sorted(t *testing.T) {

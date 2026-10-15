@@ -200,6 +200,38 @@ func TestStatusExcludedVisibility(t *testing.T) {
 	}
 }
 
+// TestStatusExcludedShowsWrongExtTop 钉住"后缀非白名单"的**分布**（2026-10-15 补）。
+//
+// 真机审查里的原话是"不知道这些边界，就会把'索引里没有'误当'项目里没有'"：
+// 一个 iOS 工程只显示 `后缀非白名单 163 个（不逐条列出）`，读者无法判断这 163 个里
+// 有没有自己的代码。分布是能回答这个问题的最小信息，而**文件名**不是（§9.1.2）。
+func TestStatusExcludedShowsWrongExtTop(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package main\n")
+	for _, p := range []string{"a.png", "b.png", "c.png", "Info.plist", "Ent.plist", "x.xcconfig", "y.entitlements"} {
+		f.write(p, "x")
+	}
+	head := f.commit("init")
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
+
+	code, out, _ := f.run("status", "--excluded")
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0\n%s", code, out)
+	}
+	// 手算：7 个后缀外文件 = 3 .png + 2 .plist + 1 .entitlements + 1 .xcconfig。
+	// 条数降序、同数按后缀名升序 —— 排序键定死，输出才能逐行断言。
+	want := "后缀非白名单  7 个（不逐条列出） | top 后缀：.png 3、.plist 2、.entitlements 1、.xcconfig 1"
+	if !strings.Contains(out, want) {
+		t.Errorf("--excluded 应报后缀分布:\n%s\nwant 含：%s", out, want)
+	}
+	// 反面断言：分布里**不许出现文件名**——它只报后缀标签（§9.1.2 拒绝的是噪声）。
+	for _, bad := range []string{"a.png", "Info.plist", "x.xcconfig"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("分布里出现了文件名 %q（§9.1.2：不列文件名）:\n%s", bad, out)
+		}
+	}
+}
+
 // 条目头摘要缺失/非法 → 判为已变 + DIGEST_MISSING 计数（§3.3 的静默漏报就在这里）。
 func TestStatusWhyCountsDigestMissing(t *testing.T) {
 	f := newFixture(t)
@@ -307,6 +339,25 @@ func TestReadExcludedPathExplainsWhy(t *testing.T) {
 	}
 	if !strings.Contains(out, "  EXCLUDED  big.go  后缀在白名单内但 307200 B > 262144 B") {
 		t.Errorf("超体积的排除必须单列（被静默排除的代码文件最危险）:\n%s", out)
+	}
+}
+
+// TestReadExcludedExtNamesTheSuffix 钉住"后缀外"这一类的明细要报出**它自己的后缀**
+// （2026-10-15 补）：只说"不在白名单内"时，读者得自己去查白名单才知道 `.xcconfig`
+// 这种配置在不在里面——而"索引里没有 ≠ 项目里没有"正是这一行要挡住的误读。
+func TestReadExcludedExtNamesTheSuffix(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package main\n")
+	f.write("Config.xcconfig", "SETTING = 1\n")
+	head := f.commit("init")
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
+
+	code, out, errb := f.run("read", "Config.xcconfig")
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0（被排除的路径不是漂移）\nstdout:%s\nstderr:%s", code, out, errb)
+	}
+	if !strings.Contains(out, "  EXCLUDED  Config.xcconfig  后缀 .xcconfig 不在白名单内（分布见 idx status --excluded）") {
+		t.Errorf("明细应报出具体后缀与下钻入口:\n%s", out)
 	}
 }
 

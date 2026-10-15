@@ -100,6 +100,17 @@ type excludedJSON struct {
 	Minified     int `json:"minified"`
 	PathExcluded int `json:"path_excluded"`
 	WrongExt     int `json:"wrong_ext"`
+	// WrongExtTop / WrongExtKinds 是"后缀非白名单"的**分布**（2026-10-15 追加，
+	// J2 的"与文本同源"照旧：两者都来自 coverage.Evaluate 的那一次求值）。
+	// 追加字段不改既有消费者——J1–J7 的语义一个都没动。
+	WrongExtTop   []extCountJSON `json:"wrong_ext_top"`
+	WrongExtKinds int            `json:"wrong_ext_kinds"`
+}
+
+// extCountJSON 是分布里的一项：后缀标签（小写、不含点；无后缀是空串）与条数。
+type extCountJSON struct {
+	Ext string `json:"ext"`
+	N   int    `json:"n"`
 }
 
 // writeStatusJSON 输出信封（J6：stdout 只有 JSON；J7：MarshalIndent + 缩进 2 空格）。
@@ -157,11 +168,13 @@ func statusDataFor(status string, m indexfile.Marker, detected indexfile.Kind, r
 		TruncatedF: nonNil(truncated),
 		UncertainS: uncertainJSON{Count: uncertain, Paths: nonNil(uncertainPaths)},
 		Excluded: excludedJSON{
-			Total:        excludedTotal(ex),
-			OverSize:     len(ex.OverSize),
-			Minified:     len(ex.Minified),
-			PathExcluded: len(ex.PathExcluded),
-			WrongExt:     ex.WrongExt,
+			Total:         excludedTotal(ex),
+			OverSize:      len(ex.OverSize),
+			Minified:      len(ex.Minified),
+			PathExcluded:  len(ex.PathExcluded),
+			WrongExt:      ex.WrongExt,
+			WrongExtTop:   wrongExtTopJSON(ex.WrongExtTop),
+			WrongExtKinds: ex.WrongExtKinds,
 		},
 	}
 }
@@ -182,4 +195,14 @@ func nonNil(paths []string) []string {
 		return []string{}
 	}
 	return paths
+}
+
+// wrongExtTopJSON 把"后缀非白名单"的分布转成 JSON 数组，空分布给 `[]` 而不是 null
+// （与非 nil 同一条理由，见上）。元素顺序 = 文本模式的顺序：条数降序、同数按后缀升序。
+func wrongExtTopJSON(top []coverage.ExtCount) []extCountJSON {
+	out := make([]extCountJSON, 0, len(top))
+	for _, x := range top {
+		out = append(out, extCountJSON{Ext: x.Ext, N: x.N})
+	}
+	return out
 }

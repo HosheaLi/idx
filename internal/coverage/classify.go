@@ -26,10 +26,12 @@ const (
 	// 而 §9.1.2 的分项统计要能把它们与"本来就不该进索引"的噪声分开。
 	ReasonMinified Reason = "压缩产物"
 
-	// ReasonExt 是后缀不在白名单：`.png` 之类"本来就不该进索引"的噪声，**只计数**。
+	// ReasonExt 是后缀不在白名单：`.png` 之类"本来就不该进索引"的噪声。
 	//
-	// 它不进 Excluded 的明细列表：报出来只是噪声，会淹掉真正需要被看见的那一类
+	// 它不列**文件名**：那只是噪声，会淹掉真正需要被看见的那一类
 	// （后缀在白名单里、只因体积被挡掉的代码文件，§9.1.2）。
+	// 但**分布**要报（`Excluded.WrongExtTop`，2026-10-15 补）：读者靠它判断
+	// "被挡掉的这 163 个里有没有我的代码"，而这一点文件名给不出增量信息。
 	ReasonExt Reason = "后缀非白名单"
 
 	// ReasonSize 是超过体积上限（默认 256 KB）。
@@ -56,6 +58,21 @@ type Exclusion struct {
 	Rule string
 }
 
+// ExtCount 是"后缀非白名单"桶里一个后缀的计数。
+//
+// Ext 已规范化（`ExtOf`）：小写、不含点；无后缀（`LICENSE`）是空串，
+// 渲染时显示成 `（无后缀）`。
+type ExtCount struct {
+	Ext string
+	N   int
+}
+
+// wrongExtTopN 是分布头部的长度上限：只报最多的前 N 个后缀，其余聚合成一个数。
+//
+// 有上限是 §9.1.2 的延续——分布解决"有没有我的代码"，不需要穷举；
+// 头部加上限、尾部给种数与条数，既不噪声也不丢总量。
+const wrongExtTopN = 5
+
 // Excluded 是结构层排除的**分类**结果（§9.1.2 的三个分项 + 一个只计数的桶）。
 type Excluded struct {
 	// OverSize 是超过体积上限的文件。
@@ -72,9 +89,19 @@ type Excluded struct {
 
 	// WrongExt 是后缀不在白名单的文件数量。
 	//
-	// 只计数不列明细：`.png`、`.zip` 这类本来就不该进索引，逐条报出来只会
+	// 不列**文件明细**：`.png`、`.zip` 这类本来就不该进索引，逐条报出来只会
 	// 把真正需要被看见的那类（白名单内被体积挡掉的代码）淹掉（§9.1.2）。
 	WrongExt int
+
+	// WrongExtTop 是同一桶里条数最多的前 wrongExtTopN 个后缀（条数降序、
+	// 同数按后缀升序），WrongExtKinds 是桶里**不同后缀的种数**（不受头部上限影响，
+	// 渲染"其余 N 种"要用它）。
+	//
+	// 2026-10-15 真机审查补：一次 iOS 工程的审查里，`EXCLUDED` 只给
+	// "后缀非白名单 163 个（不逐条列出）"，读者无法判断这 163 个里有没有自己的代码
+	// ——于是"索引里没有"被读成"项目里没有"。分布是能回答该问题的最小信息。
+	WrongExtTop   []ExtCount
+	WrongExtKinds int
 }
 
 // Total 是被排除的总数（= 四桶之和）。
@@ -131,6 +158,9 @@ func (r Rules) Classify(f source.FileMeta) (covered bool, ex *Exclusion) {
 // 重复项会让"排除 N 个"对不上分项之和。输出全部排序，保证可逐行断言。
 func (r Rules) Evaluate(files []source.FileMeta) (covered []string, excluded Excluded) {
 	seen := make(map[string]bool, len(files))
+	// extCount 只在 ReasonExt 分支里加。键是**不同后缀**的种数（与文件类型同阶，
+	// 不是与文件数同阶），所以不为它设上限——截断它会让"其余 N 种"这个数字失真。
+	extCount := make(map[string]int)
 
 	for _, f := range files {
 		if seen[f.Path] {
@@ -152,6 +182,7 @@ func (r Rules) Evaluate(files []source.FileMeta) (covered []string, excluded Exc
 			excluded.OverSize = append(excluded.OverSize, *ex)
 		case ReasonExt:
 			excluded.WrongExt++
+			extCount[ExtOf(f.Path)]++
 		default:
 			// Classify 只会产出上面四种原因。走到这里说明有人加了第五种原因却没
 			// 更新这里 —— 那会静默破坏 D5 的"四桶之和 == 排除总数"，所以直接炸掉。
@@ -163,7 +194,33 @@ func (r Rules) Evaluate(files []source.FileMeta) (covered []string, excluded Exc
 	sortExclusions(excluded.PathExcluded)
 	sortExclusions(excluded.Minified)
 	sortExclusions(excluded.OverSize)
+	excluded.WrongExtTop, excluded.WrongExtKinds = topExts(extCount)
 	return covered, excluded
+}
+
+// topExts 把后缀计数表折成"头部 + 种数"：头部条数降序、同数按后缀升序
+// （两处排序键都定死，输出才能逐行断言），最多 wrongExtTopN 条。
+//
+// 返回的种数是**表里的全部**，不是头部长度：渲染"其余 N 种"要用它，
+// 而上限只影响头部——种数被头部上限截掉，读到的尾部规模就是假的。
+func topExts(counts map[string]int) ([]ExtCount, int) {
+	if len(counts) == 0 {
+		return nil, 0
+	}
+	list := make([]ExtCount, 0, len(counts))
+	for ext, n := range counts {
+		list = append(list, ExtCount{Ext: ext, N: n})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].N != list[j].N {
+			return list[i].N > list[j].N
+		}
+		return list[i].Ext < list[j].Ext
+	})
+	if len(list) > wrongExtTopN {
+		list = list[:wrongExtTopN]
+	}
+	return list, len(counts)
 }
 
 // matchRootExclude 只匹配**根下的确切路径**（`INDEX.md`，不匹配 `docs/INDEX.md`）。
@@ -267,12 +324,21 @@ func (r Rules) matchPath(rel string) (rule string, minified bool) {
 	return minifiedRule, minifiedRule != ""
 }
 
+// ExtOf 返回路径在覆盖规则眼里的**后缀标签**：小写、不含点；无后缀（`LICENSE`）返回空串。
+//
+// 它是后缀推导的唯一实现：`whitelistedExtension`（判白名单）与
+// `Excluded.WrongExtTop`（报分布）都走这里——两处各写一遍，迟早出现
+// "白名单说它是 .go、分布把它算成别的"这种对不上的账。
+func ExtOf(rel string) string {
+	return strings.ToLower(strings.TrimPrefix(path.Ext(path.Base(rel)), "."))
+}
+
 // whitelistedExtension 报告文件后缀是否在生效白名单里。
 //
 // 后缀判定**大小写不敏感**：macOS/Windows 的文件系统本身不区分大小写，
 // 同一个文件在别人的机器上算「白名单内、在我这里被排除」是纯粹的混乱。
 func (r Rules) whitelistedExtension(rel string) bool {
-	ext := strings.ToLower(strings.TrimPrefix(path.Ext(path.Base(rel)), "."))
+	ext := ExtOf(rel)
 	if ext == "" {
 		return false // 无后缀（LICENSE）不在白名单
 	}

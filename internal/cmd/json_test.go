@@ -526,7 +526,9 @@ const cleanGolden = `{
       "over_size": 0,
       "minified": 0,
       "path_excluded": 0,
-      "wrong_ext": 0
+      "wrong_ext": 0,
+      "wrong_ext_top": [],
+      "wrong_ext_kinds": 0
     }
   },
   "error": null,
@@ -546,6 +548,59 @@ func TestStatusJSONGoldenClean(t *testing.T) {
 	_, out, _ := f.run("status", "--json")
 	if want := fmt.Sprintf(cleanGolden, head, cov); out != want {
 		t.Errorf("CLEAN 的 JSON 与黄金样例不符:\n--- 实际 ---\n%s\n--- 期望 ---\n%s", out, want)
+	}
+}
+
+// TestStatusJSONWrongExtTopMatchesText 是 J2「数字只算一遍」在新增字段上的延续：
+// JSON 的分布与文本 `--excluded` 的分布必须来自同一次求值、逐项相同。
+// 两个渲染器各算一遍是这类漂移的经典形态（"上面说 .png 3、下面说 .png 2"）。
+func TestStatusJSONWrongExtTopMatchesText(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package main\n")
+	for _, p := range []string{"a.png", "b.png", "Info.plist", "x.xcconfig"} {
+		f.write(p, "x")
+	}
+	head := f.commit("init")
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
+
+	_, out, _ := f.run("status", "--json")
+	data := jsonData(t, decodeJSON(t, out))
+	ex, ok := data["excluded"].(map[string]any)
+	if !ok {
+		t.Fatalf("excluded 应是对象，实际 %#v", data["excluded"])
+	}
+	if got := jsonNum(t, ex, "wrong_ext"); got != 4 {
+		t.Errorf("excluded.wrong_ext = %d，期望 4", got)
+	}
+	if got := jsonNum(t, ex, "wrong_ext_kinds"); got != 3 {
+		t.Errorf("excluded.wrong_ext_kinds = %d，期望 3", got)
+	}
+	top := jsonArray(t, ex, "wrong_ext_top")
+	want := []struct {
+		ext string
+		n   int
+	}{{"png", 2}, {"plist", 1}, {"xcconfig", 1}}
+	if len(top) != len(want) {
+		t.Fatalf("wrong_ext_top 长度 = %d，期望 %d（%#v）", len(top), len(want), top)
+	}
+	for i, w := range want {
+		item, ok := top[i].(map[string]any)
+		if !ok {
+			t.Fatalf("wrong_ext_top[%d] 应是对象，实际 %#v", i, top[i])
+		}
+		if got := jsonStr(t, item, "ext"); got != w.ext {
+			t.Errorf("wrong_ext_top[%d].ext = %q，期望 %q", i, got, w.ext)
+		}
+		if got := jsonNum(t, item, "n"); got != w.n {
+			t.Errorf("wrong_ext_top[%d].n = %d，期望 %d", i, got, w.n)
+		}
+	}
+
+	// 同源：文本 `--excluded` 的分布行必须与 JSON 逐项一致。
+	_, text, _ := f.run("status", "--excluded")
+	wantLine := "后缀非白名单  4 个（不逐条列出） | top 后缀：.png 2、.plist 1、.xcconfig 1"
+	if !strings.Contains(text, wantLine) {
+		t.Errorf("文本分布与 JSON 不同源：\n%s\nwant 含：%s", text, wantLine)
 	}
 }
 

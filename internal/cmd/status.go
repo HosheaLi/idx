@@ -572,8 +572,39 @@ func printExcluded(w io.Writer, e coverage.Excluded) {
 		fmt.Fprintf(w, "  %s  %s  ← %s\n", x.Reason, x.Path, x.Rule)
 	}
 	// 后缀非白名单是最大的一桶，但它"本来就不该进索引"，逐条列出只是噪声（§9.1.2）——
-	// 只计数，不逐条打印。
-	fmt.Fprintf(w, "  %s  %d 个（不逐条列出）\n", coverage.ReasonExt, e.WrongExt)
+	// 不列文件名。分布照报（2026-10-15 补）：只给总数时，读者无法判断"这 163 个里
+	// 有没有我的代码"，于是"索引里没有"被读成"项目里没有"。
+	fmt.Fprintf(w, "  %s  %d 个（不逐条列出）%s\n", coverage.ReasonExt, e.WrongExt, wrongExtTop(e))
+}
+
+// wrongExtTop 渲染"后缀非白名单"桶的分布：` | top 后缀：.plist 61、.png 42（其余 32 种 43 个）`。
+//
+// 空桶返回空串——那一行在没有任何后缀外文件时必须逐字节保持旧样，
+// **不许多出一个分隔符**（`--excluded` 的输出被 E2E 逐行断言）。
+//
+// 尾部只说"其余 N 种 M 个"：头部是"有没有我的代码"这个问题的最小答案，
+// 穷举尾部会把它变成第二份噪声（§9.1.2 的初衷）。
+func wrongExtTop(e coverage.Excluded) string {
+	if len(e.WrongExtTop) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(e.WrongExtTop))
+	head := 0
+	for _, x := range e.WrongExtTop {
+		ext := x.Ext
+		if ext == "" {
+			ext = "（无后缀）"
+		} else {
+			ext = "." + ext
+		}
+		parts = append(parts, fmt.Sprintf("%s %d", ext, x.N))
+		head += x.N
+	}
+	s := " | top 后缀：" + strings.Join(parts, "、")
+	if rest, kinds := e.WrongExt-head, e.WrongExtKinds-len(e.WrongExtTop); rest > 0 {
+		s += fmt.Sprintf("（其余 %d 种 %d 个）", kinds, rest)
+	}
+	return s
 }
 
 // excludedTotal 是三个「值得强调」的桶之和。**不含**后缀非白名单：

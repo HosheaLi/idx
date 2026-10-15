@@ -246,7 +246,13 @@ func (p *project) exclusionNote(rel string) string {
 	case coverage.ReasonPath:
 		return "路径排除（命中 " + ex.Rule + "）"
 	case coverage.ReasonExt:
-		return "后缀不在白名单内"
+		// 报出**它自己的后缀**（2026-10-15 补）：只说"不在白名单内"时，读者得自己去
+		// 查白名单才知道 `.xcconfig` 这种配置在不在里面——而"索引里没有 ≠ 项目里没有"
+		// 正是这一行要挡住的那类误读。全量分布见 `idx status --excluded`。
+		if ext := coverage.ExtOf(rel); ext != "" {
+			return fmt.Sprintf("后缀 .%s 不在白名单内（分布见 idx status --excluded）", ext)
+		}
+		return "无后缀，不在白名单内（分布见 idx status --excluded）"
 	default:
 		return string(ex.Reason)
 	}
