@@ -91,9 +91,18 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 `repo` 省略时用服务进程的工作目录（即当前项目），跨项目读时显式给绝对路径。
 
 **② 使用纪律（一条技能）**。MCP 只保证"**能**拿到带新鲜度头的条目"，不保证 agent 会去拿。
-把纪律写成技能，让它在合适的时候被自动触发：读条目走 `idx read`/`idx_read`、不 `cat INDEX.md`；
-`sync`/`build` 会花钱、只在用户明确要求时跑。DSH 侧的一份实例在 `~/.dsh/skills/idx/SKILL.md`
-（本项目**暂不随仓库分发**技能文件，见 [T10](PRD.md)）。
+纪律随仓库分发在 [`skills/idx/SKILL.md`](skills/idx/SKILL.md)：读条目走 `idx read`/`idx_read`、
+不 `cat INDEX.md`；`sync`/`build` 花钱、只在用户明确要求时跑。**装到宿主的技能根**（两个根二选一，
+`~/.agents/skills` 是 DSH 与 Codex 共享根）：
+
+```sh
+# 复制（技能只读，不会有上游更新）
+cp -R skills/idx ~/.agents/skills/idx
+# 或软链（跟着本仓库更新，代价是仓库挪走就断链）
+ln -sfn "$PWD/skills/idx" ~/.agents/skills/idx
+```
+
+装好后用 `/idx` 或技能名验证它能被加载；技能目录每个模型步重算，**不用重启宿主**。
 
 **③ 不接 MCP 也成立**：CLI 完全等价（`idx status` / `idx read` / `idx verify`），
 或 `idx init --hook` 让提交时的门禁拦住陈旧。代价是 PRD §7 的"读取时刻可见"那一层
@@ -144,6 +153,7 @@ internal/
 docs/METRICS.md           数字的唯一来源（性能/规模/成本）
 docs/research/            调研档案 + 一次性验证脚本
 docs/plan/                里程碑实施计划与接口冻结记录
+skills/idx/SKILL.md       随仓库分发的技能：把"读索引走 idx"的纪律装进 agent 宿主
 ```
 
 > 包清单由 `make doc-check` 与 `go list ./...` 双向比对：这份树与
