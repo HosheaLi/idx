@@ -61,11 +61,26 @@ var defaultExtensions = []string{
 var defaultExclude = []string{
 	"*.min.css", "*.min.js",
 	".claude/", ".cursor/", ".dart_tool/", ".git/", ".hg/",
-	".idx.toml", ".qoder/", ".svn/", StateDirRule,
-	"DerivedData/", "INDEX.md",
+	".qoder/", ".svn/", StateDirRule,
+	"DerivedData/",
 	"bower_components/", "build/", "dist/", "node_modules/",
 	"target/", "third_party/", "vendor/",
 }
+
+// rootExclude 是**根锚定**的结构排除：只命中项目根下的这些确切路径。
+//
+// 它们曾经混在 defaultExclude 里写成基名 glob（`INDEX.md` / `.idx.toml`），
+// 而基名 glob 匹配**任意深度**——于是真机验收里 RepoA 自己的 `docs/INDEX.md`
+// （它的资料索引，AGENTS.md 明确引用）被静默排除，读者只会看到"排除 1 个"。
+//
+// 语义上要排除的**从来不是"任何叫 INDEX.md 的文件"，而是"本工具在项目根写的
+// 那个文件"**（M5 的 G3）。`<root>/INDEX.md` 不进索引，是因为写入它会改变下一次
+// 的清单（自漂移）；`<root>/.idx.toml` 同理——改规则会同时改变"集合"与"集合里的
+// 一个文件"，无法归因。子目录里的同名文件与这两条理由都无关。
+//
+// 它们**不是用户可配置项**：不进 Rules.Exclude（也就不用过 Validate 的形态校验），
+// 但**参与 cov 指纹**（`root:` 行）——改了它，覆盖集合的定义就变了。
+var rootExclude = []string{"INDEX.md", ".idx.toml"}
 
 // presetVendorLibs 是可选预设 `vendor-libs` 的规则表（§9.1.1 的 L1 层）。
 //
@@ -173,6 +188,11 @@ func canonicalLines(r Rules) []string {
 	seen[fmt.Sprintf("max:%d", r.MaxFileBytes)] = struct{}{}
 	for _, rule := range r.Exclude {
 		seen["rule:"+rule] = struct{}{}
+	}
+	// 根锚定的结构排除参与指纹（M5 的 G3）：`root:INDEX.md` 与 `root:.idx.toml`。
+	// 它们不是配置项，但"排除了什么"确实变了，所以 cov 必须跟着变。
+	for _, p := range rootExclude {
+		seen["root:"+p] = struct{}{}
 	}
 	for _, p := range r.Presets {
 		seen["preset:"+p] = struct{}{}

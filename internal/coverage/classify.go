@@ -99,6 +99,11 @@ func (e Excluded) Total() int {
 func (r Rules) Classify(f source.FileMeta) (covered bool, ex *Exclusion) {
 	rel := normalizePath(f.Path)
 
+	// 根锚定的结构排除先判（M5 的 G3）：只命中根下的那个确切路径。
+	if rule := matchRootExclude(rel); rule != "" {
+		return false, &Exclusion{Path: f.Path, Reason: ReasonPath, Rule: rule}
+	}
+
 	if rule, minified := r.matchPath(rel); rule != "" {
 		reason := ReasonPath
 		if minified {
@@ -159,6 +164,18 @@ func (r Rules) Evaluate(files []source.FileMeta) (covered []string, excluded Exc
 	sortExclusions(excluded.Minified)
 	sortExclusions(excluded.OverSize)
 	return covered, excluded
+}
+
+// matchRootExclude 只匹配**根下的确切路径**（`INDEX.md`，不匹配 `docs/INDEX.md`）。
+//
+// 与目录规则/基名 glob 的"任意深度"语义刻意不同：见 rootExclude 的理由。
+func matchRootExclude(rel string) string {
+	for _, p := range rootExclude {
+		if rel == p {
+			return p
+		}
+	}
+	return ""
 }
 
 // MatchDir 判断一个目录（相对项目根、`/` 分隔、不带尾部斜杠）是否被目录规则命中。

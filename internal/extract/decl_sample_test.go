@@ -1,10 +1,14 @@
 package extract
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // 五份**真实形态样料**（不是玩具两行）逐语言断言 Exported 与 Contract。
@@ -185,5 +189,55 @@ func TestExported_稳定且有序去重(t *testing.T) {
 		if first[i-1] >= first[i] {
 			t.Fatalf("Exported 未排序或未去重：%q 之后是 %q", first[i-1], first[i])
 		}
+	}
+}
+
+// ── M5 · P4：A 的预算（真机实测 A 占索引 84% 体积）────────────────────
+
+// TestContract_预算 钉住 A 的体积预算：超 600 rune 时按**声明边界**截断并标注。
+//
+// 真机证据：RepoA 上 A 占索引 84%（89,252 字符），单条最长 ≈1,900 ——
+// 一份 Swift 库的全部公开符号 + 每个静态属性 + 每个 init 的默认参数。
+// 截断必须停在 `; ` 上：切开一条声明会让 A 读起来像"这个符号长这样"。
+func TestContract_预算(t *testing.T) {
+	// 造 200 条 Go 声明：每条 `func F<i>() int` 约 20 rune → 远超 600。
+	var b strings.Builder
+	b.WriteString("package p\n\n")
+	for i := 0; i < 200; i++ {
+		fmt.Fprintf(&b, "func F%03d() int { return %d }\n", i, i)
+	}
+	got := Contract([]byte(b.String()), LangGo)
+
+	if n := utf8.RuneCountInString(got); n > maxContractRunes {
+		t.Errorf("A 的 rune 数 %d 超预算 %d", n, maxContractRunes)
+	}
+	if !strings.HasSuffix(got, "个声明，见源文件）") {
+		t.Errorf("截断必须带标注（否则读者会以为就这些）：%q", got)
+	}
+	// 边界：每一段都必须是**完整**的声明。抽取层把 Go 声明归一成 `名字(形参) 返回`，
+	// 所以逐段断言这个形状——`F001() int` 被切成 `F00` 或 `F001() in` 都会在这里现形。
+	body := got[:strings.LastIndex(got, "…（另有")]
+	re := regexp.MustCompile(`^F\d{3}\(\) int$`)
+	for _, seg := range strings.Split(body, "; ") {
+		if seg == "" {
+			continue
+		}
+		if !re.MatchString(seg) {
+			t.Errorf("截断切开了声明（每段都应是完整声明）：%q", seg)
+		}
+	}
+}
+
+// TestContract_未超预算时一个字节都不动 是预算的**反面断言**：
+// 没有它，一个"总是截断"的实现也能让上面那条通过。
+func TestContract_未超预算时一个字节都不动(t *testing.T) {
+	src := []byte("package p\n\nfunc A() int { return 1 }\nfunc B() int { return 2 }\n")
+	got := Contract(src, LangGo)
+	want := "A() int; B() int" // 抽取层把 Go 声明归一成"名字(形参) 返回"
+	if got != want {
+		t.Fatalf("预算内必须原样输出：got %q want %q", got, want)
+	}
+	if strings.Contains(got, "另有") {
+		t.Errorf("预算内不该出现截断标注：%q", got)
 	}
 }

@@ -435,13 +435,23 @@ func TestUpgrade_S4Count(t *testing.T) {
 	}
 }
 
-// TestUpgrade_S3Length 钉住 D23 的长度约束：单条显示宽度 >60 → 重写一次；
-// 仍超才丢弃（Veto{S3:长度}）。
+// TestUpgrade_S3Length 钉住 D23 的长度约束（**M5 的 P2 改过口径**）。
 //
-// 算式：65 个 ASCII = 宽度 65 > 60；重写值 20 个 ASCII = 20 ≤ 60。
+// 新口径（2026-10-15）：
+//   - 闸门在**宽度 100**（不是 60）才丢弃该条，记 `S3:长度`；
+//   - **任何情况下都不触发重写**——S 超长是"内容丰富"，一次反馈修不好它，
+//     而每次重写都是一次真实计费调用（RepoA 实测：392 文件 787 请求，约一半
+//     花在"把 72 宽的约束改短"上，且改完仍超）。
+//
+// prompt 里仍然请模型按 60 写（那是目标，见 modelfile/prompt.go）：闸门放宽
+// 不等于撤掉质量压力，"判据 60 / 容忍 100"与 F 的 40/55 是同一形状（D22 先例）。
 func TestUpgrade_S3Length(t *testing.T) {
 	src := []byte(srcGates)
-	long := strings.Repeat("a", 65)
+	mid := strings.Repeat("a", 65)   // 65 + 7（" " + "@alpha"）= 宽度 72
+	huge := strings.Repeat("a", 120) // 120 + 7 = 宽度 127
+	if Width(mid+" @alpha") != 72 || Width(huge+" @alpha") != 127 {
+		t.Fatalf("夹具宽度算错：%d / %d", Width(mid+" @alpha"), Width(huge+" @alpha"))
+	}
 	cases := []struct {
 		name        string
 		draft       Draft
@@ -452,37 +462,29 @@ func TestUpgrade_S3Length(t *testing.T) {
 		why         string
 	}{
 		{
-			name:        "重写后合规 → 保留",
-			draft:       Draft{F: fOK, S: []string{long + " @alpha"}},
+			name:        "70 出头（旧口径会重写）→ 现在直接保留、零重写",
+			draft:       Draft{F: fOK, S: []string{mid + " @alpha"}},
 			rewrites:    []Draft{{S: []string{"短约束 @alpha"}}},
 			wantKept:    1,
-			wantRewrite: 1,
-			why:         "宽度 65+6=71 > 60 → attempt=2；新 S 宽度 10 ≤ 60",
+			wantRewrite: 0,
+			why:         "宽度 72 ≤ 100：真机实测模型自然产出的**中位数就是 72**，旧口径把这半壁江山整条打回并各多烧一次请求",
 		},
 		{
-			name:        "重写后仍超 → 丢弃该条",
-			draft:       Draft{F: fOK, S: []string{long + " @alpha"}},
-			rewrites:    []Draft{{S: []string{long + " @alpha"}}},
+			name:        "超过 100 → 丢弃该条、零重写",
+			draft:       Draft{F: fOK, S: []string{huge + " @alpha"}},
+			rewrites:    []Draft{{S: []string{"短约束 @alpha"}}},
 			wantKept:    0,
 			wantVeto:    "S3:长度",
-			wantRewrite: 1,
-			why:         "D23：仍超才丢弃，闸门列记 S3:长度",
+			wantRewrite: 0,
+			why:         "宽度 127 > 100：闸门丢弃并记 S3:长度；有 Rewriter 也不许调（stub 会记账，调用即失败）",
 		},
 		{
-			name:        "无 Rewriter 且超长 → 直接丢弃",
-			draft:       Draft{F: fOK, S: []string{long + " @alpha"}},
+			name:        "无 Rewriter 且超长 → 同样丢弃",
+			draft:       Draft{F: fOK, S: []string{huge + " @alpha"}},
 			wantKept:    0,
 			wantVeto:    "S3:长度",
 			wantRewrite: 0,
 			why:         "没有重写能力时终态是丢弃该条（不是丢整份）",
-		},
-		{
-			name:        "恰好 60 → 不重写",
-			draft:       Draft{F: fOK, S: []string{strings.Repeat("a", 28) + " @alpha"}},
-			wantKept:    1,
-			wantRewrite: 0,
-			why: "28 + 1 个空格 + 5（@alpha）= 宽度 34 ≤ 60；" +
-				"📌 宽度**恰好 60** 的边界样例见 TestUpgrade_S3LengthBoundaryExactly60",
 		},
 	}
 	for _, tc := range cases {
@@ -515,23 +517,9 @@ func TestUpgrade_S3Length(t *testing.T) {
 	}
 }
 
-// TestUpgrade_S3LengthNoRenumber 钉住重写后的 S 取值来自**重写输出的第 i 条**：
-// 模型重排条数不该让长度约束与内容错位。
-func TestUpgrade_S3LengthNoRenumber(t *testing.T) {
-	long := strings.Repeat("a", 65)
-	stub := &stubRewriter{drafts: []Draft{{S: []string{"短约束 @alpha"}}}}
-	it, _, err := Upgrade(t.Context(), stub, Input{
-		Source: []byte(srcGates),
-		Path:   "a.go",
-		Draft:  Draft{F: fOK, S: []string{long + " @alpha"}},
-	})
-	if err != nil {
-		t.Fatalf("Upgrade 报错：%v", err)
-	}
-	if len(it.S) != 1 || it.S[0].Anchor != "alpha" || it.S[0].Text != "短约束" {
-		t.Fatalf("S = %+v，want 一条 {Text:短约束 Anchor:alpha}", it.S)
-	}
-}
+// （TestUpgrade_S3LengthNoRenumber 于 2026-10-15 删除：它钉的是"长度约束下 S 取值
+// 来自重写输出的第 i 条"，而 M5 的 P2 之后长度**不再触发重写**，那个错位风险
+// 连同重写路径一起消失了。删测试要留话——否则下一个人只会看到"少了一条"。）
 
 // TestUpgrade_Retained 钉住 D26 的合并规则：
 // ① 旧 S 优先占位、**不再过闸门**（它们是通过过的旧值）；② 模型新 S 只填剩余空位。
@@ -779,8 +767,8 @@ func TestUpgrade_G1BoundaryExactlyThree(t *testing.T) {
 // "（重写后的内容无关，长度不变，所以实际上恒过）"——若旧 S 真的超长，
 // 丢弃与"恒过"就冲突。这里取"丢弃"，因为它与 D23 的闸门列取值一致。
 func TestUpgrade_RetainedOverLengthIsDropped(t *testing.T) {
-	// 整行 = 55 个 ASCII + 1 个空格 + `@alpha` 5 个 = 宽度 61 > 60。
-	long := strings.Repeat("a", 55)
+	// 整行 = 120 个 ASCII + 1 个空格 + `@alpha` 6 个（`@` 与 5 个字母）= 宽度 127 > 100。
+	long := strings.Repeat("a", 120)
 	it, vetos, err := Upgrade(t.Context(), nil, Input{
 		Source: []byte(srcGates), Path: "a.go",
 		Draft:    Draft{F: fOK},
@@ -790,7 +778,7 @@ func TestUpgrade_RetainedOverLengthIsDropped(t *testing.T) {
 		t.Fatalf("Upgrade 报错：%v", err)
 	}
 	if len(it.S) != 0 {
-		t.Fatalf("S = %+v，want 空（旧 S 整行宽度 61 > 60）", it.S)
+		t.Fatalf("S = %+v，want 空（旧 S 整行宽度 127 > 100）", it.S)
 	}
 	if len(vetos) != 1 || vetos[0].Gate != "S3:长度" {
 		t.Fatalf("Veto = %+v，want 一条 S3:长度", vetos)
@@ -1117,8 +1105,8 @@ func TestUpgrade_DifferentAnchorIsNotADuplicate(t *testing.T) {
 // 被长度约束丢弃）时，模型给的**另一条**新 S 必须照常占位——去重是"跳过重复"，
 // 不是"旧 S 在场就一律不接受新的"。
 func TestUpgrade_DedupDoesNotBlockAFreshS(t *testing.T) {
-	// 旧 S 整行宽度 61 > 60 → filterRetained 丢弃它（D23 的 S3:长度）。
-	overLong := SItem{Text: strings.Repeat("a", 55), Anchor: "alpha"}
+	// 旧 S 整行宽度 127 > 100 → filterRetained 丢弃它（D23 的 S3:长度；闸门见 M5 的 P2）。
+	overLong := SItem{Text: strings.Repeat("a", 120), Anchor: "alpha"}
 	it, vetos, err := Upgrade(t.Context(), nil, Input{
 		Source: []byte(srcGates), Path: "a.go",
 		Draft:    Draft{F: fOK, S: []string{"新约束 @beta"}},

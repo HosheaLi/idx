@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -45,14 +46,79 @@ func Exported(src []byte, lang Lang) []string {
 	return sortedSet(extractDecls(src, lang).items)
 }
 
+// maxContractRunes 是 A 字段的**预算**（M5 的 P4，2026-10-15）。
+//
+// 真机实测（RepoA，392 文件）：A 占索引体积 **84%**（89,252 字符），单条最长 ≈1,900 字符
+// —— 一份 Swift 快照测试库的全部公开符号、每个静态属性、每个 `init` 的默认参数都列上了。
+// 而 PRD R2 的体积模型只算了 F+S，于是"500 文件 ≈ 28K token"低估了 6.4×
+// （实测全量 58.7K token）。压 A 不损失任何模型产出，是最划算的那一刀。
+//
+// **单位是 rune 而不是显示宽度**：A 是代码符号（ASCII 为主），而显示宽度判据
+// （entry.Width）住在 entry 包——为它建一条 extract → entry 的依赖不划算。
+// 预算放在 Contract **内部**（而不是让调用方各自截断）是刻意的：写索引的 cmd
+// 与校验 I1 的 invariant 都调这个函数，截断规则只要有一处不同，I1 就会对每一条
+// 超长 A 报 FAIL——同源是这里唯一安全的做法。
+const maxContractRunes = 600
+
 // Contract 返回 A 字段的文本（"契约：对外暴露什么"，§4.2）。
 // 纯函数：同一份内容连算多次字节相同；按声明出现顺序、`; ` 分隔；无导出 → 空串。
 //
 // 不做跨语言统一美化：ARCHITECTURE §4 只给了 Go 的 A 形态样本，其余语言按
 // "声明原文 + 空白归一"处理——统一成一种形态同样没有规格依据，却会丢掉语言自身的
 // 可见性信息（`public`/`pub`/`export`）。
+//
+// 超过 maxContractRunes 时**按声明边界截断**并标注剩余条数：
+//
+//	A: func A(); func B(); …（另有 37 个声明，见源文件）
+//
+// 只截在 `; ` 上，绝不切开一条声明；也**不猜"声明名"**——跨语言猜名字必然出错
+// （`func (r *Repo) Files(...)` 的第一个 `(` 是接收者），而错误的名字比"另有 N 个"
+// 更坏：读者会以为那就是全部。
 func Contract(src []byte, lang Lang) string {
-	return strings.Join(extractDecls(src, lang).items, "; ")
+	return trimContract(extractDecls(src, lang).items)
+}
+
+// trimContract 是 Contract 的预算实现（拆出来便于单独测边界）。
+func trimContract(items []string) string {
+	join := func(n int) string { return strings.Join(items[:n], "; ") }
+	full := join(len(items))
+	if utf8.RuneCountInString(full) <= maxContractRunes {
+		return full
+	}
+
+	// 先贪心装到预算满（不切声明）。
+	used, kept := 0, 0
+	for i, it := range items {
+		sep := ""
+		if i > 0 {
+			sep = "; "
+		}
+		w := utf8.RuneCountInString(sep + it)
+		if used+w > maxContractRunes {
+			break
+		}
+		used += w
+		kept++
+	}
+	// 标注也要占位置：装不下就从尾部逐条让位（每次让位都严格减小 used，必然终止）。
+	for kept > 0 {
+		if m := droppedMarker(len(items) - kept); used+utf8.RuneCountInString(m) <= maxContractRunes {
+			return join(kept) + m
+		}
+		kept--
+		if kept > 0 {
+			used = utf8.RuneCountInString(join(kept))
+		}
+	}
+	return droppedMarker(len(items))
+}
+
+// droppedMarker 说明"还有多少条没放进索引"。
+//
+// 它必须含"见源文件"：A 是**定位辅助**，不是契约的全部——读者要的是"知道还有东西
+// 没看到，以及去哪儿看"，而不是被一份截断的清单误导成"就这些"。
+func droppedMarker(n int) string {
+	return fmt.Sprintf("…（另有 %d 个声明，见源文件）", n)
 }
 
 // extractDecls 按语言分派声明抽取。

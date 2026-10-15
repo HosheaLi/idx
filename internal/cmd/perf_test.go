@@ -338,8 +338,9 @@ func perfCovFromSpec() string {
 		"max:262144",
 		"rule:*.min.css", "rule:*.min.js",
 		"rule:.claude/", "rule:.cursor/", "rule:.dart_tool/", "rule:.git/", "rule:.hg/",
-		"rule:.idx.toml", "rule:.qoder/", "rule:.svn/", "rule:<state-dir>/",
-		"rule:DerivedData/", "rule:INDEX.md",
+		"rule:.qoder/", "rule:.svn/", "rule:<state-dir>/",
+		"rule:DerivedData/",
+		"root:.idx.toml", "root:INDEX.md", // 根锚定（M5 的 G3），不是任意深度的基名 glob
 		"rule:bower_components/", "rule:build/", "rule:dist/", "rule:node_modules/",
 		"rule:target/", "rule:third_party/", "rule:vendor/",
 	}

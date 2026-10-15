@@ -110,10 +110,17 @@ func TestClassify_StructuralRules(t *testing.T) {
 		{"agent 工作目录 .claude/", meta(".claude/settings.json", 100), false, ReasonPath, ".claude/", "agent 工作目录"},
 		{"agent 工作目录 .qoder/", meta(".qoder/rules.md", 100), false, ReasonPath, ".qoder/", "agent 工作目录"},
 		{"agent 工作目录 .cursor/", meta(".cursor/rules.md", 100), false, ReasonPath, ".cursor/", "agent 工作目录"},
-		{"索引自身 INDEX.md", meta("INDEX.md", 100), false, ReasonPath, "INDEX.md", "索引把自己索引进去 → 每次写入都改变下一行"},
-		{"索引自身 INDEX.md（任意深度）", meta("docs/INDEX.md", 100), false, ReasonPath, "INDEX.md", "基名 glob 匹配任意深度"},
-		{"配置自身 .idx.toml", meta(".idx.toml", 100), false, ReasonPath, ".idx.toml", "改规则会同时改变集合与集合里的一个文件"},
+		// 根锚定（M5 的 G3）：排除的是"本工具在项目根写的那个文件"，
+		// **不是"任何叫 INDEX.md 的文件"**。真机验收里 RepoA 自己的 docs/INDEX.md
+		// （它的资料索引）就是被旧的基名 glob 误杀的。
+		{"索引自身（根）", meta("INDEX.md", 100), false, ReasonPath, "INDEX.md", "索引把自己索引进去 → 每次写入都改变下一行"},
+		{"配置自身（根）", meta(".idx.toml", 100), false, ReasonPath, ".idx.toml", "改规则会同时改变集合与集合里的一个文件"},
 		{"状态目录逻辑名", meta("<state-dir>/stat.tsv", 100), false, ReasonPath, StateDirRule, "写状态就会改变清单 → 自漂移"},
+		// 反向（G3 的判据）：同名文件在别的深度**必须进覆盖集合**。
+		// 真机验收里 RepoA 的 docs/INDEX.md 是它自己的资料索引（AGENTS.md 引用它），
+		// 被旧的基名 glob 静默排除后，用户只看到"排除 1 个"。
+		{"同名索引在子目录：进集合", meta("docs/INDEX.md", 100), true, "", "", "根锚定只排除根下的那个文件（M5 的 G3）"},
+		{"同名配置在子目录：进集合", meta("sub/.idx.toml", 100), true, "", "", "同上：排除的是本工具写在项目根的那一份"},
 		{"压缩产物 *.min.js", meta("app.min.js", 100), false, ReasonMinified, "*.min.js", "后缀白名单挡不住它（合法的 .js）"},
 		{"压缩产物大小写不敏感", meta("app.MIN.JS", 100), false, ReasonMinified, "*.min.js", "压缩产物判定大小写不敏感"},
 		{"压缩产物任意深度", meta("static/js/app.min.css", 100), false, ReasonMinified, "*.min.css", "基名 glob 匹配任意深度"},

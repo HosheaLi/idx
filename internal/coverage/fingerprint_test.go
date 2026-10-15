@@ -24,21 +24,26 @@ ext:scss  ext:sql  ext:swift  ext:toml  ext:ts  ext:tsx  ext:xml  ext:yaml  ext:
 max:262144
 rule:*.min.css   rule:*.min.js
 rule:.claude/    rule:.cursor/   rule:.dart_tool/   rule:.git/    rule:.hg/
-rule:.idx.toml   rule:.qoder/    rule:.svn/         rule:<state-dir>/
-rule:DerivedData/  rule:INDEX.md
+rule:.qoder/    rule:.svn/         rule:<state-dir>/
+rule:DerivedData/
 rule:bower_components/  rule:build/  rule:dist/  rule:node_modules/
 rule:target/  rule:third_party/  rule:vendor/
+root:.idx.toml  root:INDEX.md
 `
 
 // specFingerprint 是 specDefaultBlock 的 sha256 前 12 位。
 //
 // 独立算出（不是被测实现产出）：
 //
-//	awk '/^ext:c  ext:cpp/,/^rule:target/' ARCHITECTURE.md \
+//	awk '/^ext:c  ext:cpp/,/^root:/' ARCHITECTURE.md \
 //	  | tr -s ' ' '\n' | sed '/^$/d' | sort -u \
 //	  | shasum -a 256 | cut -c1-12
-//	→ 34f7682fd3bc（48 行）
-const specFingerprint = "34f7682fd3bc"
+//	→ bb49fb7394d2（48 行）
+//
+// 2026-10-15（M5 的 G3）：`rule:INDEX.md` / `rule:.idx.toml` 改成根锚定的
+// `root:INDEX.md` / `root:.idx.toml`——基名 glob 匹配任意深度，会误杀别的仓库的
+// `docs/INDEX.md`。指纹随之变化（44f7… → bb49fb7394d2 是本轮唯一一次**有意**的变更）。
+const specFingerprint = "bb49fb7394d2"
 
 // specLines 把规格文本切成规范化行（空白分隔、字典序）。
 func specLines() []string {
@@ -278,14 +283,16 @@ func TestFingerprintStable(t *testing.T) {
 	if len(r.Extensions) != 27 {
 		t.Errorf("后缀白名单 %d 项，want 27（ARCHITECTURE §2.2 / §9.1 的默认集）", len(r.Extensions))
 	}
-	if len(r.Exclude) != 20 {
-		t.Errorf("内置排除规则 %d 条，want 20（§2.2 的规范化规则行代码块）", len(r.Exclude))
+	// 18 条 rule: + 2 条 root:（根锚定，M5 的 G3）——指纹行合计 20 条排除，
+	// 但只有 18 条走 Rules.Exclude（root: 不进用户可配置的那个切片）。
+	if len(r.Exclude) != 18 {
+		t.Errorf("内置排除规则 %d 条，want 18（§2.2 的 rule: 行；另有 2 条 root: 行）", len(r.Exclude))
 	}
 	lines := canonicalLines(r)
-	if len(lines) != 48 { // 27 ext + 1 max + 20 rule
-		t.Errorf("规范化行 %d 行，want 48（27+1+20）", len(lines))
+	if len(lines) != 48 { // 27 ext + 1 max + 18 rule + 2 root
+		t.Errorf("规范化行 %d 行，want 48（27+1+18+2）", len(lines))
 	}
-	const want = "34f7682fd3bc"
+	const want = "bb49fb7394d2"
 	if got := r.Fingerprint(); got != want {
 		t.Fatalf("cov 变了：got %q, want %q —— 规范化规则被改动，先停下查原因，不要改这个字面量", got, want)
 	}

@@ -98,7 +98,8 @@ func TestFrozenGateNames(t *testing.T) {
 		{
 			"S3:长度", Input{
 				Source: []byte(srcGates), Path: "a.go",
-				Draft: Draft{F: cjkASCII(10), S: []string{strings.Repeat("a", 61) + " @alpha"}},
+				// 120 + 7 = 宽度 127 > 100（M5 的 P2 之后闸门在 100）
+				Draft: Draft{F: cjkASCII(10), S: []string{strings.Repeat("a", 120) + " @alpha"}},
 			}, "S3:长度",
 		},
 	}

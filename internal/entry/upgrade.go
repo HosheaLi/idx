@@ -11,14 +11,25 @@ import (
 //
 //   - maxFWidth=40 / maxFTolerated=55：ARCHITECTURE §6 末"`F` ≤40 字（显示宽度）…
 //     但预算按 55 字算" + D22（40 是判据、55 是容忍上限，40×1.375）
-//   - maxSLineWidth=60 / maxSItems=2：§6 末"`S` ≤2 条、每条 ≤60 字" + D23
+//   - maxSLineWidth / maxSItems：§6 末"`S` ≤2 条、每条 ≤60 字" + D23
 //
 // 它们是**判据**不是偏好：改一个数字就是改规格，且会有测试立刻现形。
+//
+// M5 的 P2（2026-10-15）把 S 的长度改成**两级**（与 F 的 40/55 同一形状）：
+//
+//	prompt 里仍请模型按 **60** 写   ← 目标（质量压力），见 modelfile/prompt.go
+//	闸门在 **100** 才丢弃该条        ← 容忍上限（本常量）
+//
+// 改之前 60 同时是"触发一次重写"的判据：真机实测模型自然产出**中位 72**，
+// 于是 360/503 条 S 被打回，而**每次打回都是一次真实计费调用**——RepoA 上
+// 392 个文件烧掉 787 次请求，其中约 393 次花在"把 72 宽的约束改短"上，
+// 而重写几乎不改长度（实测 attempt=2 仍大量落在 61–124）。
+// S 超长是"内容丰富"，不是"格式错了"，反馈修不好它。
 const (
-	maxFWidth     = 40 // F 的显示宽度判据：>40 触发一次带反馈重写（D22）
-	maxFTolerated = 55 // F 的容忍上限：重写后仍 >55 才截断（D22）
-	maxSLineWidth = 60 // 单条 S 行（含锚点）的显示宽度上界（D23）
-	maxSItems     = 2  // S 的条数上界（§6 末 + D23）
+	maxFWidth     = 40  // F 的显示宽度判据：>40 触发一次带反馈重写（D22）
+	maxFTolerated = 55  // F 的容忍上限：重写后仍 >55 才截断（D22）
+	maxSLineWidth = 100 // 单条 S 行（含锚点）的显示宽度**闸门**上界（D23 + M5 的 P2）
+	maxSItems     = 2   // S 的条数上界（§6 末 + D23）
 )
 
 // 顿号是 G3 唯一的机械判据：§6 判"`、` 出现 < 2 次"，而"是否可截"
@@ -58,7 +69,8 @@ type Rewriter interface {
 func Upgrade(ctx context.Context, rw Rewriter, in Input) (Item, []Veto, error) {
 	vetos := []Veto{}
 
-	// ① F 的格式约束与 G3：一次重写预算（长度、顿号、CJK 三类失败共用它）。
+	// ① F 的格式约束与 G3：**唯一**一次重写预算（长度、顿号、CJK 三类失败共用它）。
+	//    M5 的 P2 之后 S 不再参与这个预算——它只留给"给一次反馈就能修好"的 F 失败。
 	f, truncated, fErr := resolveF(ctx, rw, in)
 	if fErr != nil {
 		// F 类失败：整文件生成失败，Veto 里同时留 F 类记录（D28）。
@@ -69,8 +81,8 @@ func Upgrade(ctx context.Context, rw Rewriter, in Input) (Item, []Veto, error) {
 	// nil 与空切片是两种东西，而这里的差别对读取方毫无信息量。
 	item := Item{F: f, FTruncated: truncated, S: []SItem{}}
 
-	// ② S 的条数与长度（D23）——比闸门便宜，先做。
-	draftS, sVetos := trimDraftS(ctx, rw, in)
+	// ② S 的条数与长度（D23）——比闸门便宜，先做，且**不花模型调用**（M5 的 P2）。
+	draftS, sVetos := trimDraftS(in)
 	vetos = append(vetos, sVetos...)
 
 	// ③ Retained 占位：它们是通过过的旧值，**不再过闸门**（§3.1）。
@@ -291,8 +303,10 @@ func terminalFReason(f string) string {
 // trimDraftS 落地 D23 的 S 条数与长度约束，返回可参与占位的 S 行原文。
 //
 // 两步的顺序不可换：先按条数取前 2 条（零成本），再对留下的逐条查长度。
-// 反过来先查长度会把一个"本来就多余"的第三条也送一次重写。
-func trimDraftS(ctx context.Context, rw Rewriter, in Input) ([]string, []Veto) {
+//
+// **这里不调模型**（M5 的 P2）：S 超长就地丢弃并记 `S3:长度`，不触发重写。
+// 唯一的重写预算留给 F 的格式失败（顿号/长度/CJK）——那才是"给一次反馈就能修好"的。
+func trimDraftS(in Input) ([]string, []Veto) {
 	var vetos []Veto
 	keep := in.Draft.S
 	if len(keep) > maxSItems {
@@ -305,9 +319,9 @@ func trimDraftS(ctx context.Context, rw Rewriter, in Input) ([]string, []Veto) {
 
 	out := make([]string, 0, len(keep))
 	for _, line := range keep {
-		v, replaced := resolveLongS(ctx, rw, in, line)
-		if replaced != nil {
-			vetos = append(vetos, *replaced)
+		v, veto := enforceSWidth(line)
+		if veto != nil {
+			vetos = append(vetos, *veto)
 			continue
 		}
 		out = append(out, v)
@@ -315,26 +329,14 @@ func trimDraftS(ctx context.Context, rw Rewriter, in Input) ([]string, []Veto) {
 	return out, vetos
 }
 
-// resolveLongS 对**单条** S 行做长度约束（D23）：宽度 >60 → 重写一次，
-// 仍超才丢弃该条。返回 (可用的原文, 丢弃记录)。
+// enforceSWidth 对**单条** S 行做长度约束（D23）：宽度 >100 → 丢弃该条并记 Veto。
 //
-// 取值来自**重写输出的对应位置**（同一下标），否则模型重排条数会让
-// 长度约束与内容错位——一条短约束配上一段长文本。
-func resolveLongS(ctx context.Context, rw Rewriter, in Input, line string) (string, *Veto) {
+// M5 的 P2：这里**不再重写**。旧实现在这里调 rw.Rewrite（一次真实计费调用），
+// 而真机数据说明它基本无效——360 条被打回的 S 全落在 61–124 宽，重写后的中位
+// 仍在上限之上。"丢掉一条长约束"的代价远小于"每个文件多烧一次请求"。
+func enforceSWidth(line string) (string, *Veto) {
 	if Width(line) <= maxSLineWidth {
 		return line, nil
-	}
-	failure := fmt.Sprintf("S 条目显示宽度 %d 超过上限 %d：%q", Width(line), maxSLineWidth, line)
-	if rw != nil {
-		if next, err := rw.Rewrite(ctx, in, []string{failure}); err == nil && len(next.S) > 0 {
-			// 重写输出可能整段换了一批 S；取第一条即可——S 之间没有身份标识，
-			// 按下标对齐反而会在模型少给一条时错位（宁可取第一条）。
-			cand := next.S[0]
-			if Width(cand) <= maxSLineWidth {
-				return cand, nil
-			}
-			line = cand
-		}
 	}
 	return "", &Veto{Gate: "S3:长度", Text: line}
 }
