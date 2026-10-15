@@ -16,9 +16,12 @@ import (
 // 期望值来源：规格给出的列格式 + 手算的计数与路径列表，**不从实现反推**；
 // 状态文件由夹具手写（不经 indexfile.AppendRejected），免得用实现给实现造期望值。
 
-// statusLines 是 printStatus 恒定的行数：--why 的明细追加在这六行之后
-// （既有 E2E 逐行断言钉着这六行，别把明细混进去比）。
-const statusLines = 6
+// statusLines 是 printStatus 恒定的行数：裁决行 + 六行 = 7 行，--why 的明细追加在它们之后
+// （既有 E2E 逐行断言钉着这几行，别把明细混进去比）。
+//
+// 2026-10-15：6 → 7（裁决行，接口冻结 §8 修订 R-1）。这个常量是"行数口径"的
+// 单一定义处，所以改契约时只有这里要动——那 5 条 --why 用例不必各改一遍。
+const statusLines = 7
 
 // whyLines 取出 --why 追加的明细行。
 func whyLines(t *testing.T, out string) []string {

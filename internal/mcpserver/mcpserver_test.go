@@ -28,7 +28,7 @@ const (
 	defaultProtocolVersion = "2025-06-18"
 
 	readDescription   = "读取索引条目：新鲜度先于内容（第一行恒为 CLEAN/STALE 等新鲜度头，其后是分隔线与条目正文）。等价于 idx read --repo REPO PATH…。"
-	statusDescription = "漂移报告（零模型、零网络）：固定六行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/EXCLUDED。等价于 idx status --repo REPO。"
+	statusDescription = "漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定六行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/EXCLUDED。等价于 idx status --repo REPO。"
 	verifyDescription = "门禁语义的只读校验：只用「提交↔提交」覆盖谓词，不碰工作区；覆盖到 HEAD 时 exit 0 且无输出，落后提交时 exit 1 并给出结论行。等价于 idx verify --repo REPO。"
 
 	repoOnlySchema = `{"type":"object","properties":{"repo":{"type":"string","description":"项目路径；省略时用服务进程的工作目录"}}}`

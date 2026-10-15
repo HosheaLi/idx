@@ -321,6 +321,14 @@ GATE         丢弃 0 条       闸门丢弃明细，`idx status --why`
 EXCLUDED     排除 27 个      ├ 超过体积上限 2 个  ├ 压缩产物 19 个  └ 路径排除 6 个
 ```
 
+> ⚠️ **2026-10-15 修订（不是当年的冻结口径）**：这六行**之前**多了一行裁决
+> （`CLEAN 覆盖 HEAD（<src_id>） | 覆盖集合 N 个文件` / `STALE 未覆盖 HEAD（…） | …`），
+> 即"裁决行 + 六行"共 7 行。理由是本节的行标签与 `read` 的裁决**共用了 `STALE` 这个词**：
+> 干净索引的第一行是行标签 `STALE`、计数却是 0，而同一份数据的 `--json` `status`
+> 字段是 `CLEAN`——两个通道对同一件事给出相反的词。
+> 六行本身**一个字节都没改**（顺序、对齐、`-` 占位全部保持），只是前面多一行。
+> 见 [M2-接口冻结 §8 修订 R-1](M2-接口冻结.md)。
+
 - 每类最多列 5 个路径，超出追加 `, ...`；空则路径段写 `-`
 - 前置门不过：`Breach` 的 `Line` 打到 stdout（OVERDUE / UNVERIFIABLE），`Stderr` 打到 stderr，exit 按 D3/D4
 - `--why` 追加 `DIGEST_MISSING <n> 个` 与明细（M1 无闸门，`GATE` 明细恒为空）
@@ -355,7 +363,7 @@ EXCLUDED     排除 27 个      ├ 超过体积上限 2 个  ├ 压缩产物 1
 | 开发中 | **coverage 追加** | `func (r Rules) MatchDir(relDir string) string`：目录规则剪枝（`status --worktree` 遍历工作区用）。语义按 §2.2——目录规则的匹配是「路径的**目录段序列以它开头**」，故 `gen/` 命中 `gen`、`gen/sub`，**不命中** `a/gen`；基名 glob 规则不参与目录剪枝 |
 | 开发中 | **statcache 澄清** | `Unchanged` 的 `baseline` 是条目头里的 **12 位** hex，缓存里存的是**完整 40 位** blob sha1 → 比较用「缓存摘要前 12 位 == baseline」；`baseline == ""` 必须返回 false；`Open` 跳过畸形行；`Hash` 对符号链接按 **blob 语义**（`sha1("blob <len>\0" + readlink 结果)`），不跟随链接 |
 | 开发中 | **statcache 澄清** | `Save` 必须 `MkdirAll` 父目录：`<git-dir>/idx/` 在首次写入前并不存在（`mkdir -p .git/idx` 在 worktree 下本来就是个坑，见 §2.1） |
-| 开发中 | **status 输出口径** | 六行**恒打印**，空状态的路径段写 `-`；`UNVERIFIABLE` 行在可重算时也写 `-`——不可重算的情形走前置门短路（stdout 只有头行一行 + exit 2），因此能走到六行报告就一定是可重算的。`--worktree` 不改变 `EXCLUDED` 的计数口径（仍取 L1 对 HEAD 候选集的求值结果），避免同一个数字在两种模式下含义不同 |
+| 开发中 | **status 输出口径** | 六行**恒打印**，空状态的路径段写 `-`；`UNVERIFIABLE` 行在可重算时也写 `-`——不可重算的情形走前置门短路（stdout 只有头行一行 + exit 2），因此能走到六行报告就一定是可重算的。`--worktree` 不改变 `EXCLUDED` 的计数口径（仍取 L1 对 HEAD 候选集的求值结果），避免同一个数字在两种模式下含义不同。⚠️ **2026-10-15 补**：六行**之前**多一行裁决（见 §4.2 的修订说明），行数由 6 变 7 |
 | 开发中 | **§4.1.1 兜底的落点** | `indexfile` 拿不到覆盖集合，兜底只能由 CLI 在装配时做（`project.resolveEntries`）：**解析出的 `Path` 不在覆盖集合里 ∧ 整行 `HeaderPath` 在覆盖集合里 → 以整行为路径**。两个条件缺一不可——只看前者会把真被删掉的文件（摘要是合法的）也改成整行，ORPHAN 于是打出 `src/old.go 1a2b3c4d5e0a` 这种假路径，兜底反而制造了新的可见异常。同一条兜底同时作用于 `drift.Input.Indexed` 的键与 `read` 的条目查找 |
 
 ---

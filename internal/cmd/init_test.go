@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,8 @@ import (
 // 期望值来源（每条用例注释里再写一遍）：
 //   - `.idx.toml` 的内容来自 §2.2 的配置模板与 §3.0.1 的探测顺序（"省略 = 现场探测"，
 //     而 init 做的是把它**写实**，所以只有一行 `backend = "<探测结果>"`）
-//   - 钩子里的标记行与 `idx verify --quiet` 来自 task-18 的接口描述
+//   - 钩子里的标记行来自 task-18 的接口描述；门禁调用与"缺失即放行"来自 PRD R9
+//     （钩子里写 `os.Executable()` 的绝对路径 + 二进制缺失/不可执行时 exit 0 + 警告）
 //   - 权限 0755 来自"装一个可执行脚本"这条要求（git 不执行非可执行钩子）
 //
 // 夹具纪律（TESTING §4.1）：临时目录一律 EvalSymlinks——macOS 的 /var/folders
@@ -169,10 +171,10 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 
 // TestInit_HookInstalled 钉住 `--hook` 装出来的路径、权限与内容。
 //
-// 判据（task-18 A 段原文）：
+// 判据：
 //   - 路径 = `<git-common-dir>/hooks/pre-commit`，用 git 自己解析（**不硬编码**）
 //   - 权限 0755（git 不执行非可执行钩子，"装了等于没装"）
-//   - 内容含幂等/卸载判据 `# idx-managed` 与门禁调用 `exec idx verify --quiet`
+//   - 内容含幂等/卸载判据 `# idx-managed`，以及**写死绝对路径**的门禁调用（PRD R9）
 func TestInit_HookInstalled(t *testing.T) {
 	root := initRepo(t, "git")
 	code, stdout, stderr := runInitIn(t, root, "--hook")
@@ -196,13 +198,123 @@ func TestInit_HookInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"# idx-managed", "exec idx verify --quiet", "#!/bin/sh"} {
+	for _, want := range []string{"# idx-managed", "#!/bin/sh", `exec "$IDX_BIN" verify --quiet`} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("钩子内容缺 %q：\n%s", want, body)
 		}
 	}
+	// R9：钩子必须写死**本次运行的 idx 自己的绝对路径**。独立事实源是
+	// os.Executable()——测试进程自己就是"当前这个 idx 二进制"的替身。
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), bin) {
+		t.Fatalf("钩子必须写死 idx 的绝对路径 %q（R9：裸 `idx` 依赖 PATH，127 会永久挡住提交）：\n%s", bin, body)
+	}
+	if strings.Contains(string(body), "exec idx ") {
+		t.Fatalf("钩子不得裸调 `idx`（R9）：\n%s", body)
+	}
 	if !strings.Contains(stdout, hookPath) {
 		t.Fatalf("stdout 应报出装到哪（否则用户找不到它）：%q", stdout)
+	}
+}
+
+// ── A2′. R9：钩子的绝对路径与"缺失时放行" ──────────────────────────
+
+// runHookScript 把 hookScriptFor(bin) 写成一个可执行钩子并**用 /bin/sh 真跑一遍**。
+//
+// 环境刻意只给一个不存在的 PATH：这正是 R9 要防的场景（macOS GUI git 客户端的
+// PATH 只有 /usr/bin:/bin:/usr/sbin:/sbin，`go install` 的 GOPATH/bin 不在里面）。
+// 同时刻意**不带** IDX_VERIFY_HOOK，否则守卫会让钩子直接 exit 0，测试就变成恒真。
+func runHookScript(t *testing.T, bin string) (int, string) {
+	t.Helper()
+	hook := filepath.Join(t.TempDir(), "pre-commit")
+	if err := os.WriteFile(hook, []byte(hookScriptFor(bin)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", hook)
+	cmd.Env = []string{"PATH=/nonexistent-idx-test-path"}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	if err == nil {
+		return 0, out.String()
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		t.Fatalf("跑钩子失败: %v\n输出:\n%s", err, out.String())
+	}
+	return ee.ExitCode(), out.String()
+}
+
+// TestInit_Hook_缺失或不可执行时放行 钉住 PRD R9 的后两条。
+//
+// 判据是"exit 0 + 有警告"这一对：只放行不警告会让门禁静默失效（用户以为装着），
+// 只警告不放行会卡住提交。两者缺一都不算通过。
+func TestInit_Hook_缺失或不可执行时放行(t *testing.T) {
+	cases := []struct {
+		name string
+		bin  func(t *testing.T) string
+	}{
+		{"二进制不存在", func(t *testing.T) string {
+			return filepath.Join(t.TempDir(), "没有这个 idx")
+		}},
+		{"二进制不可执行", func(t *testing.T) string {
+			p := filepath.Join(t.TempDir(), "idx")
+			if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := runHookScript(t, tc.bin(t))
+			if code != 0 {
+				t.Fatalf("R9：工具不可用时必须放行（exit 0），实际 exit=%d\n输出:\n%s", code, out)
+			}
+			if !strings.Contains(out, "警告") {
+				t.Fatalf("R9：放行时必须打警告，否则门禁静默失效\n输出:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestInit_Hook_不依赖PATH 钉住 R9 的头一条：钩子写的是绝对路径。
+//
+// 反面就是缺陷本身：裸 `exec idx` 在这个环境里报 "idx: not found" 并 exit 127，
+// 而 git 把**任何**非零退出都当作"钩子失败"→ 永久挡住所有提交。
+// 假二进制的路径里放一个空格，顺带钉住 shell 引号（不引会在这里当场裂开）。
+func TestInit_Hook_不依赖PATH(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "invoked")
+	bin := filepath.Join(dir, "fake idx")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf invoked > "+shellQuote(marker)+"\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runHookScript(t, bin)
+	if code != 0 {
+		t.Fatalf("钩子应当把 exit code 透传出来（假 idx exit 0），实际 exit=%d\n输出:\n%s", code, out)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("PATH 被剥离后钩子仍必须执行到绝对路径上的二进制（R9）：%v\n输出:\n%s", err, out)
+	}
+}
+
+// TestShellQuote 钉住引号规则本身（含路径里的单引号这一处唯一的转义）。
+func TestShellQuote(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"/usr/local/bin/idx", "'/usr/local/bin/idx'"},
+		{"/Users/x/My Tools/idx", "'/Users/x/My Tools/idx'"},
+		{"/tmp/a$b/`c`/idx", "'/tmp/a$b/`c`/idx'"},
+		{"/tmp/it's/idx", `'/tmp/it'\''s/idx'`},
+	}
+	for _, tc := range cases {
+		if got := shellQuote(tc.in); got != tc.want {
+			t.Errorf("shellQuote(%q) = %q，want %q", tc.in, got, tc.want)
+		}
 	}
 }
 

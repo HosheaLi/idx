@@ -45,6 +45,8 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	// ── 前置门（§9.2）──────────────────────────────────────────────
 	// 四种"无法判定"里，cov 变更与 model 变更这两种有头行模板（§1.1）要走 stdout；
 	// 其余走 stderr（D3：stdout 非空 ⟹ 第一行必然匹配 ^(CLEAN|STALE|UNVERIFIABLE|OVERDUE)）。
+	// 这条性质 2026-10-15 之前只是**碰巧**成立（六行里第一行的行标签恰好叫 STALE），
+	// 现在由 printStatus 的第一行——statusVerdictLine——真正兑现。
 	// --json 下这五种都不走文本通道：stdout 只有 JSON、原因进 error 字段（J5/J6）。
 	switch p.verdict.Breach {
 	case drift.BreachNone:
@@ -132,7 +134,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	} else {
 		// 状态文件读不出来时 GATE 那一格写 `?` 而不是 0（PRD §8 点名的失败模式：
 		// 把"无法判定"当成"没问题"），并在 stderr 说明原因。
-		printStatus(stdout, rep, s.excluded, gateCountText(st))
+		printStatus(stdout, statusVerdictLine(l2, p, s, rep), rep, s.excluded, gateCountText(st))
 		if st.rejectedErr != nil {
 			fmt.Fprintf(stderr, "状态文件读取失败，GATE 计数不可信: %v\n", st.rejectedErr)
 		}
@@ -223,12 +225,45 @@ func emitStatusFailure(stdout, stderr io.Writer, p *project, status, human strin
 	return code
 }
 
-// printStatus 打六行报告。六行**恒打印**，空状态的路径段写 `-`：
+// statusVerdictLine 渲染判决行——`idx status` 的**第 1 行**（§9.2）。
+//
+// 它存在的理由是一个真实缺陷：六行报告打的是**集合运算的行标签**，其中第一行
+// 恒为 `STALE`，于是**干净的索引在文本模式下的第一行也写着 STALE**，而同一份
+// 数据在 `--json` 里的 `status` 字段是 `CLEAN`。文本与 JSON 对同一件事给出相反
+// 的词，人、脚本与 MCP 的 `idx_status`（它返回的正是这段文本）都会把干净索引
+// 读成陈旧。判决行把 JSON 的裁决挪到文本第 1 行，词汇与 `idx read` 的头行
+// （§1.1 的五种模板）完全一致——同一条消息在三条命令上是同一个词。
+//
+// **L2 的措辞刻意不说"覆盖 / 未覆盖"**：`--worktree` 只跑工作区谓词，
+// 提交级比对是它刻意省掉的那两条子进程（§3.4）。在 L2 上说"未覆盖 HEAD"
+// 会是谎报，而"无法判定就别说成没问题"是这个项目的硬纪律（PRD §8）。
+func statusVerdictLine(l2 bool, p *project, s *snapshot, rep drift.Report) string {
+	switch {
+	case l2 && rep.Drifted():
+		return fmt.Sprintf("STALE 工作区 %d 个文件与基线不符（含未提交；本次未做提交级比对） | 覆盖集合 %d 个文件\n",
+			len(rep.Stale), len(s.covered))
+	case l2:
+		return fmt.Sprintf("CLEAN 工作区与基线一致（%s；本次未做提交级比对） | 覆盖集合 %d 个文件\n",
+			p.marker.SrcID, len(s.covered))
+	case rep.Drifted():
+		return fmt.Sprintf("STALE 未覆盖 %s（%s → %s） | 覆盖集合内 %d 个文件已变\n",
+			p.stateWord(), p.marker.SrcID, s.head, len(rep.Stale))
+	default:
+		return fmt.Sprintf("CLEAN 覆盖 %s（%s） | 覆盖集合 %d 个文件\n",
+			p.stateWord(), p.marker.SrcID, len(s.covered))
+	}
+}
+
+// printStatus 打判决行 + 六行报告。**七行恒打印**（判决行在前），空状态的路径段写 `-`：
 // E2E 要逐行断言，行数随状态变化会让断言依赖上下文（接口冻结 §4.2）。
+//
+// 判决行是 2026-10-15 补的（M2 冻结 §8 的修订 R-1）：在那之前"第一行是裁决"
+// 这条性质在 `status` 上只是**碰巧成立**——行标签的第一个词恰好是 STALE。
 //
 // rejected 是**渲染好的**计数文本：正常是数字，状态文件读不出来时是 `?`
 // ——"无法判定"必须与"确实 0 条"在输出上当场分得开（PRD §8）。
-func printStatus(w io.Writer, rep drift.Report, excluded coverage.Excluded, rejected string) {
+func printStatus(w io.Writer, verdict string, rep drift.Report, excluded coverage.Excluded, rejected string) {
+	fmt.Fprint(w, verdict)
 	fmt.Fprintf(w, "STALE        漂移 %d 个       %s\n", len(rep.Stale), pathList(rep.Stale))
 	fmt.Fprintf(w, "MISSING      缺条目 %d 个     %s\n", len(rep.Missing), pathList(rep.Missing))
 	fmt.Fprintf(w, "ORPHAN       幽灵条目 %d 个   %s\n", len(rep.Orphan), orphanList(rep.Orphan))

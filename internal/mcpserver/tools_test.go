@@ -164,8 +164,12 @@ func TestToolsCall_idxRead_多路径顺序(t *testing.T) {
 	}
 }
 
-// status 的输出是冻结的六行（§9.2 的实现口径）：顺序固定，E2E 才能逐行断言。
-func TestToolsCall_idxStatus_六行(t *testing.T) {
+// status 的输出是冻结的"裁决行 + 六行"（§9.2 的实现口径）：顺序固定，E2E 才能逐行断言。
+//
+// 第 1 行必须是**裁决**。这条断言在 2026-10-15 之前是假的：那时第 1 行是
+// STALE 行标签，而干净索引的行标签也叫 STALE——断言恒真，于是
+// "干净索引的工具结果读起来像陈旧"这个缺陷被测了却测不出来（M2 冻结 §8 修订 R-1）。
+func TestToolsCall_idxStatus_裁决行加六行(t *testing.T) {
 	root := newIndexedRepo(t)
 	env := callTool(t, "idx_status", map[string]any{"repo": root})
 	if isError(t, env) {
@@ -174,13 +178,16 @@ func TestToolsCall_idxStatus_六行(t *testing.T) {
 
 	body := text(t, env)
 	lines := strings.Split(body, "\n")
-	// 去掉最后一行 exit code，正文恰好六行。
-	if len(lines) != 7 {
-		t.Fatalf("status 正文必须是六行（+1 行 exit code），得到 %d 行:\n%s", len(lines)-1, body)
+	// 去掉最后一行 exit code，正文恰好七行（裁决行 + 六行）。
+	if len(lines) != 8 {
+		t.Fatalf("status 正文必须是 7 行（裁决行 + 六行），得到 %d 行:\n%s", len(lines)-1, body)
+	}
+	if !strings.HasPrefix(lines[0], "CLEAN ") {
+		t.Errorf("干净索引的第 1 行必须是 CLEAN 裁决，得到 %q", lines[0])
 	}
 	for i, want := range []string{"STALE", "MISSING", "ORPHAN", "UNVERIFIABLE", "GATE", "EXCLUDED"} {
-		if !strings.HasPrefix(lines[i], want) {
-			t.Errorf("第 %d 行必须以 %s 开头（§9.2 的固定顺序），得到 %q", i+1, want, lines[i])
+		if !strings.HasPrefix(lines[i+1], want) {
+			t.Errorf("第 %d 行必须以 %s 开头（§9.2 的固定顺序），得到 %q", i+2, want, lines[i+1])
 		}
 	}
 	if !strings.HasSuffix(body, "exit code: 0") {

@@ -205,7 +205,13 @@ AI coding agent 每次进入一个项目，都要靠搜索和重读代码来建�
 - **钩子写 `os.Executable()` 的绝对路径**，不依赖 PATH：`go install` 落在 `$(go env GOPATH)/bin`，
   默认不在 PATH；macOS GUI git 客户端的 PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，
   裸 `idx` 会 127 并**永久挡住所有提交**
+  → ✅ **已落地（2026-10-15）**：`hookScriptFor` 把路径写成 shell 单引号字面量
+  （`IDX_BIN='…'`），`exec "$IDX_BIN" verify --quiet`。⚠️ 这条从 M2.5 起长期未落地，
+  而当时的测试把裸 `idx` 逐字节钉死（"钩子含 `exec idx verify`"），
+  于是**缺陷被一条恒真的断言挡住了**（TESTING 切片 34）
 - 二进制缺失/不可执行时钩子 **exit 0 + 打警告**——绝不因为工具没装就卡住用户的提交
+  → ✅ **已落地（2026-10-15）**：钩子内 `[ ! -x "$IDX_BIN" ]` → 警告 + exit 0；
+  放行与警告缺一不可（只放行是门禁静默失效，只警告是卡住提交）
 - `idx init --hook=off` 可卸载；`--hook` 幂等（重复执行不重复追加、不覆盖已有钩子内容）
 
 ### R10 · 覆盖集合显式定义

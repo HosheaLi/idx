@@ -52,7 +52,9 @@ PRD §7 第 3 条成功判据是"**陈旧不会静默发生**"。它的保证范
 
 ### `idx_status`
 
-- **描述**：漂移报告（零模型、零网络）：固定六行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/EXCLUDED。等价于 `idx status --repo REPO`。
+- **描述**：漂移报告（零模型、零网络）：第 1 行是裁决（CLEAN/STALE），其后固定六行 STALE/MISSING/ORPHAN/UNVERIFIABLE/GATE/EXCLUDED。等价于 `idx status --repo REPO`。
+  > **2026-10-15 修订**：原描述写"固定六行"。第 1 行裁决是那时补的（M2 冻结 §8 修订 R-1）
+  > ——在此之前，干净索引的工具结果第 1 行是 `STALE` 行标签，**agent 会把干净索引读成陈旧**。
 - **inputSchema**
 
 ```json
@@ -123,7 +125,7 @@ stdout 原文**必须在最前**：否则 `read` 的新鲜度头会被挤到第�
 | 判据 | 证据 |
 |---|---|
 | `idx_read` 的返回**第一行必然是新鲜度头** | 单独一条测试（`CLEAN` 首行 / 漂移时 `STALE` 首行 / 多路径按参数顺序）；另一条测试断言工具文本 == CLI 输出原文（证伪"本层复制了逻辑"） |
-| `idx_status` 返回六行 | 干净 exit 0 / 漂移 exit 1，两次都 `isError:false` |
+| `idx_status` 返回**裁决行 + 六行** | 干净 exit 0 / 漂移 exit 1，两次都 `isError:false`；干净索引**第 1 行必须是 `CLEAN`**（2026-10-15 前这条断言写成"第一行以 STALE 开头"，因为行标签恰好也叫 STALE 而恒真） |
 | `idx_verify` 只用覆盖谓词 | 干净时 stdout 为空（文本只有 `exit code: 0`）；漂移时 `索引未覆盖到` + stderr 修复命令 + exit 1；**反面断言**：文本里不许出现工作区谓词的 `已变` |
 | 协议边界 | 通知不回响应 / 未知方法 `-32601` / 非法 JSON `-32700` / 缺 method `-32600` / 六种参数错 `-32602` / 每条响应带 id / 空行不产生响应 / CRLF / 立即 Flush |
 | 降级路径 | 不存在的仓库 → exit 2 `isError:true`；未建立索引时 `status` 3 / `read` 2 / `verify` 放行 0，三种都按 CLI 语义映射 |

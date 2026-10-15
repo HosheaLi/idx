@@ -80,7 +80,11 @@ def main():
     hook = os.path.join(repo, ".git", "hooks", "pre-commit")
     assert os.access(hook, os.X_OK), "钩子必须是可执行的"
     text = open(hook).read()
-    assert "# idx-managed" in text and "exec idx verify" in text, text
+    # R9（2026-10-15）：门禁调用写的是**本次运行的 idx 绝对路径**，不是裸 `idx`
+    # —— 裸调依赖 PATH，127 会永久挡住提交。
+    assert "# idx-managed" in text, text
+    assert 'exec "$IDX_BIN" verify --quiet' in text, text
+    assert ("IDX_BIN='%s'" % IDX) in text, text
     before = text
 
     #   第一次提交：HEAD 仍等于 src_id → 门禁放行（I8：门禁不能死锁）

@@ -197,7 +197,7 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | 6c | `entry digest` 读写 | `## <path> <12hex>` 的解析与序列化；改坏摘要 → 判为已变 | M1 | ✅ 已完成（随切片 3；`status --why` 计数 `DIGEST_MISSING`，E2E 钉住） |
 | 6d | `source.CoveredBy(idx, covered)` | **覆盖谓词**（不碰工作区）；`idx verify` 的唯一依据。git：提交↔提交；dir：集合内摘要比对 | M1 | 🟡 契约已覆盖（含「没提交仍为 true」与集合外变化不影响）；dir 待 M1.5 |
 | 6e | `source.Read(rev, path)` | 三个 backend 各读一遍；**`Files()` 返回的每个路径都能 `Read()` 成功** | M1 | 🟡 契约已覆盖 git；dir/svn 待 M1.5 / M3 |
-| 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ✅ 已完成（六行恒打印；`--why` / `--excluded` / `--worktree`；E2E 逐行断言） |
+| 7 | `idx status` | CLI：漂移报告 + exit code | M1 | ✅ 已完成（**裁决行 + 六行**恒打印——裁决行 2026-10-15 补，见切片 35；`--why` / `--excluded` / `--worktree`；E2E 逐行断言） |
 | 8 | `idx read` | 新鲜度先于内容输出 | M1 | ✅ 已完成（§1.1 逐字节：头行 4 种 + 明细 4 种 + 条目原样块；L1＋被请求路径的 L1′） |
 | 9 | `idx verify` | **门禁无死锁**：`src_id` 覆盖 HEAD 时 exit 0；落后一次提交时 exit 1 | M1 | ✅ 已完成（死锁回归 E2E 含**反面断言**：`git add` 后 `verify` exit 0，同一时刻 `status --worktree` 必须报漂移） |
 | 10 | `dirsrc` | `dir` backend：遍历工作区、内容 sha256、`Identify` = 覆盖集合清单哈希、`Changed`/`CoveredBy` 按基线**前缀**比对 | M1.5 | ✅ 已完成（契约对 dir 13 PASS + 1 SKIP，94.0%；`cp -R` 副本上身份相同 = I7′） |
@@ -224,6 +224,16 @@ M2 起才有模型调用——`entry`（三条闸门）与 `modelfile` 的切片
 | 31 | `svnsrc`（M3） | `Source` 的第三个实现 + 同一套契约 + `svn status -q` 性能实测（PRD D6） | M3 | ✅ 已完成（契约 11 PASS + 1 SKIP；88.9%；性能结论见 [M3-svn.md](docs/plan/M3-svn.md)） |
 | 32 | `svn` 的 CLI 接线 | L1 是**快照**语义（pristine）、L2 才看工作区；`--rev` 显式拒绝 | M3 | ✅ 已完成（2 条 E2E：全链路 + 覆盖集合只含受控文件；**接线错在契约外**，所以我另写了两条 E2E） |
 | 33 | `internal/mcpserver`（M4） | MCP 只读三工具，薄包装 `cmd.Main`；**不可能拿到没有新鲜度头的条目** | M4 | ✅ 已完成（96.6%，35 条测试；5 次变异 + 真二进制冒烟） |
+| 34 | **R9 补口：钩子写绝对路径 + 工具缺失放行** | 钩子内写 `os.Executable()` 的绝对路径（含 shell 引号）；二进制缺失/不可执行 → 警告 + exit 0 | 补丁 | ✅ 已完成（4 条用例：真跑钩子于剥离 PATH 的环境、缺失/不可执行两条分支、引号表；另修 `M2.5-端到端演练.py` 的钩子断言） |
+| 35 | **`idx status` 裁决行** | 第 1 行给裁决（`CLEAN`/`STALE`），词汇与 `idx read` 头行一致；L2 的措辞不声称"未覆盖" | 补丁 | ✅ 已完成（接口冻结 §8 修订 R-1；E2E 逐字节 7 行、恒真断言修正、L1/L2 口径分离各一条） |
+
+> **切片 34/35 是 2026-10-15 的补丁**，它们不属于任何里程碑——是回归复核发现的两处
+> "需求写了但实现没落地"：R9 的钩子路径与放行（[PRD R9](PRD.md) 原文早就写明，
+> 而实现是裸 `idx`，测试还把错误行为逐字节钉死），以及 `idx status` 文本模式**没有裁决**
+> （第 1 行是行标签 `STALE`，干净的索引在文本里也写着 STALE，而 `--json` 的
+> `status` 字段写着 CLEAN——两个通道对同一件事给出相反的词）。
+> 两条的共同点：**缺陷都被一条恒真的断言挡住了**（"钩子含 `exec idx verify`"、
+> "status 第一行以 STALE 开头"），这正是 TESTING §1 说的"测试写成了实现的样子"。
 
 ### 5.1 里程碑划分（M1 只做 git）
 

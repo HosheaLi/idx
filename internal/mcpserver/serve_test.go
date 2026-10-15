@@ -181,7 +181,9 @@ func TestServe_端到端三个工具(t *testing.T) {
 		t.Errorf("read 的第一行必须是新鲜度头，得到:\n%s", texts["3"])
 	}
 	if !strings.HasPrefix(texts["4"], "STALE ") {
-		t.Errorf("status 的第一行必须是 STALE，得到:\n%s", texts["4"])
+		// 夹具是**提交级**漂移（driftedRepo 提交了一次改动），所以这一行是裁决行，
+		// 不是 STALE 行标签——两者都以 STALE 开头，靠"裁决行 + 六行"的行数才分得清。
+		t.Errorf("status 的第 1 行必须是 STALE 裁决，得到:\n%s", texts["4"])
 	}
 	if !strings.HasPrefix(texts["5"], "索引未覆盖到 ") {
 		t.Errorf("verify 要给出 §4.3 的结论行，得到:\n%s", texts["5"])

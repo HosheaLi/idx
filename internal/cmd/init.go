@@ -26,25 +26,47 @@ const projectConfigName = ".idx.toml"
 // 而注释是用户看得见、也删得掉的显式契约。
 const hookMarker = "# idx-managed"
 
-// hookScript 是装进 `<git-common-dir>/hooks/pre-commit` 的脚本。
+// hookScriptFor 生成装进 `<git-common-dir>/hooks/pre-commit` 的脚本。
 //
-// 三处设计：
+// 四处设计：
+//   - **写死 `bin` 的绝对路径**（PRD R9）：裸 `idx` 依赖 PATH，而 `go install`
+//     落在 `$(go env GOPATH)/bin`（默认不在 PATH）、macOS GUI git 客户端的 PATH
+//     只有 `/usr/bin:/bin:/usr/sbin:/sbin`——裸调会 127，**永久挡住所有提交**。
+//   - **二进制缺失 / 不可执行 → 打警告 + exit 0 放行**（PRD R9 的同一条）：
+//     工具没装不能成为卡住用户提交的理由。放行是这里唯一安全的方向。
 //   - `IDX_VERIFY_HOOK` 守卫：钩子内**不再**触发钩子。这与 §1 实测的
 //     "post-commit 内提交会失控递归"是同一类风险；这里跑的是只读的门禁，
 //     守卫是纵深防御（也让用户能一眼看出这行是干什么的）。
-//   - `exec idx verify --quiet`：**只有 exit 1 阻断提交**（R8）。exit 2/3
+//   - `verify --quiet`：**只有 exit 1 阻断提交**（R8）。exit 2/3
 //     （无法判定 / 未建立索引）必须放行，否则 amend 一次就再也提交不了。
-//   - 不吞错误、不重定向输出：门禁的提示要出现在用户的提交输出里。
-const hookScript = `#!/bin/sh
+//     不吞错误、不重定向输出：门禁的提示要出现在用户的提交输出里。
+func hookScriptFor(bin string) string {
+	return `#!/bin/sh
 ` + hookMarker + `
 # 由 idx init --hook 安装；卸载用 ` + "`idx init --hook=off`" + `，或直接删掉本文件。
 # 幂等/归属判据是上面那行 "# idx-managed"：没有它的同名钩子，init 一律拒绝覆盖。
 if [ -n "$IDX_VERIFY_HOOK" ]; then
   exit 0
 fi
+IDX_BIN=` + shellQuote(bin) + `
+if [ ! -x "$IDX_BIN" ]; then
+  echo "警告：idx 不在 $IDX_BIN（已删除或不可执行），本次跳过索引门禁；重跑 'idx init --hook' 可重装，卸载用 'idx init --hook=off'" >&2
+  exit 0
+fi
 export IDX_VERIFY_HOOK=1
-exec idx verify --quiet
+exec "$IDX_BIN" verify --quiet
 `
+}
+
+// shellQuote 把路径包成单引号字面量；路径里若含单引号，按 POSIX 的标准做法替换成
+// 四个字符的序列（单引号、反斜杠、单引号、单引号：先闭合、转义一个、再重开）。
+//
+// 为什么不用双引号：`$`、反引号、`\` 在双引号里仍然有特殊含义，而路径里出现它们
+// 完全合法（`/Users/x/My Tools/`、`/tmp/a$b/`）。单引号是唯一对这些字符
+// 语义中立的写法，代价只有"路径含单引号时"那一处转义。
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 // hookState 是目标钩子位置的三种状态。
 type hookState int
@@ -281,12 +303,23 @@ func installHook(ctx context.Context, root string, kind indexfile.Kind, stdout, 
 		fmt.Fprintf(stderr, "建 hooks 目录失败: %v\n", err)
 		return exitUnknown
 	}
+	// R9：钩子里写**本次运行的 idx 自己的绝对路径**。取不到就拒绝安装——
+	// 装一个"写不出路径"的钩子只剩两条路：裸调 `idx`（PATH 依赖 → 127 挡住提交）
+	// 或装个空壳（假装有门禁）。两者都比报错更坏。
+	//
+	// **刻意不 EvalSymlinks**：用户把 idx 装在 /usr/local/bin 并指向带版本的路径时，
+	// 记软链才能跟着升级走；解析成实路径会让升级后钩子指向一个被删掉的旧文件。
+	bin, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(stderr, "取不到 idx 自身的可执行路径，装不了钩子（R9 要求钩子里写绝对路径）: %v\n", err)
+		return exitUnknown
+	}
 	// 0755：git 不执行非可执行钩子，"装了等于没装"。
-	if err := os.WriteFile(hookPath, []byte(hookScript), 0o755); err != nil {
+	if err := os.WriteFile(hookPath, []byte(hookScriptFor(bin)), 0o755); err != nil {
 		fmt.Fprintf(stderr, "写钩子 %s 失败: %v\n", hookPath, err)
 		return exitUnknown
 	}
-	fmt.Fprintf(stdout, "已安装 pre-commit 钩子：%s\n", hookPath)
+	fmt.Fprintf(stdout, "已安装 pre-commit 钩子：%s（门禁调用 %s）\n", hookPath, bin)
 	return exitOK
 }
 

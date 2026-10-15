@@ -417,10 +417,14 @@ func TestStatusClean(t *testing.T) {
 		t.Fatalf("stderr 应为空，实际:\n%s", errb)
 	}
 	ls := lines(out)
-	if len(ls) != 6 {
-		t.Fatalf("status 恒为 6 行，实际 %d 行:\n%s", len(ls), out)
+	if len(ls) != 7 {
+		t.Fatalf("status 恒为 7 行（裁决行 + 六行），实际 %d 行:\n%s", len(ls), out)
 	}
 	want := []string{
+		// 第 1 行是**裁决**（2026-10-15 补，M2 冻结 §8 修订 R-1）：词汇与
+		// `idx read` 的头行一致。在它出现之前这条断言只能写 "STALE …"——
+		// 而行标签恰好也叫 STALE，于是"干净索引首行是 CLEAN"从未被验证过。
+		"CLEAN 覆盖 HEAD（" + head + "） | 覆盖集合 1 个文件",
 		"STALE        漂移 0 个       -",
 		"MISSING      缺条目 0 个     -",
 		"ORPHAN       幽灵条目 0 个   -",
@@ -432,6 +436,72 @@ func TestStatusClean(t *testing.T) {
 		if ls[i] != w {
 			t.Errorf("第 %d 行:\n  实际 %q\n  期望 %q", i+1, ls[i], w)
 		}
+	}
+}
+
+// 钉住"首行是裁决、不是行标签"这条区分——它就是 N1 缺陷本身。
+//
+// 判据必须**同时**看两行：干净索引的第 1 行是 CLEAN，而第 2 行（STALE 行标签）
+// 依旧以 STALE 开头。只断言"首行是 CLEAN"会让"把六行删掉"也通过；
+// 只断言"存在 STALE 行"正是修复前那条恒真的断言。
+func TestStatus首行是裁决不是行标签(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package main\n")
+	head := f.commit("init")
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
+
+	code, out, _ := f.run("status")
+	if code != exitOK {
+		t.Fatalf("exit = %d，期望 0\n%s", code, out)
+	}
+	ls := lines(out)
+	if !strings.HasPrefix(ls[0], "CLEAN ") {
+		t.Errorf("干净索引的第 1 行必须是 CLEAN 裁决，得到 %q\n全文:\n%s", ls[0], out)
+	}
+	if !strings.HasPrefix(ls[1], "STALE") {
+		t.Errorf("第 2 行必须仍是 STALE 行标签（六行报告不许被裁决行顶掉），得到 %q\n全文:\n%s", ls[1], out)
+	}
+
+	// 反面：落后一次提交时，第 1 行必须变成 STALE 裁决，且**明说未覆盖**。
+	f.write("a.go", "package main\n\nfunc main() {}\n")
+	f.commit("改 a.go")
+	code, out, _ = f.run("status")
+	if code != exitDrift {
+		t.Fatalf("exit = %d，期望 %d\n%s", code, exitDrift, out)
+	}
+	ls = lines(out)
+	wantPrefix := "STALE 未覆盖 HEAD（" + head + " → "
+	if !strings.HasPrefix(ls[0], wantPrefix) {
+		t.Errorf("落后一次提交时第 1 行必须明说未覆盖（%q…），得到 %q", wantPrefix, ls[0])
+	}
+}
+
+// L2（--worktree）的裁决行**不许声称"未覆盖 HEAD"**：它只跑工作区谓词，
+// 提交级比对是它刻意省掉的那两条子进程。谎报比少说更坏（PRD §8）。
+func TestStatusWorktree裁决不声称未覆盖(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package main\n")
+	head := f.commit("init")
+	f.writeIndex(head, defaultCov(), entryBlock("a.go", f.blobDigest("a.go"), "F: 入口"))
+
+	// 只改工作区、**不提交**：L1 看不见（覆盖谓词仍为真），L2 看得见。
+	f.write("a.go", "package main\n\nfunc main() {}\n")
+
+	code, out, _ := f.run("status")
+	if code != exitOK || !strings.HasPrefix(lines(out)[0], "CLEAN ") {
+		t.Fatalf("L1 只跑覆盖谓词：未提交的改动不该让它报 STALE，得到 exit=%d\n%s", code, out)
+	}
+
+	code, out, _ = f.run("status", "--worktree")
+	if code != exitDrift {
+		t.Fatalf("L2 应当看见未提交的改动，得到 exit=%d\n%s", code, out)
+	}
+	first := lines(out)[0]
+	if !strings.HasPrefix(first, "STALE 工作区 ") {
+		t.Errorf("L2 裁决行必须只说工作区，得到 %q", first)
+	}
+	if strings.Contains(first, "未覆盖") {
+		t.Errorf("L2 没做提交级比对，不得声称未覆盖 HEAD：%q", first)
 	}
 }
 

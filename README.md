@@ -8,7 +8,7 @@
 外加一个 MCP 服务端 `idx-mcp`。**三种数据源全部可用**：git、svn、dir（无版本控制）。
 生成层已落地：条目从"骨架"变成带 `F`/`R`/`A`/`S` 的**真条目**，模型层（OpenAI 兼容）
 + 内容寻址缓存 + 三条机械闸门 + 变更五分类 + 固定预算重写全部可用。
-状态输出同时提供文本（六行恒打印）与 `--json`（`{success,data,error,meta}`）。
+状态输出同时提供文本（**第 1 行是裁决**，其后六行恒打印）与 `--json`（`{success,data,error,meta}`）。
 实测 6,804 文件：git 的完整 `status` 中位数 **79.8ms**（门槛 150ms）；
 无 VCS 目录的 `status` 冷 **234.9ms** / 热 **65.6ms**（门槛 500 / 300ms）。
 切片状态与里程碑判据见 [TESTING §5.1](TESTING.md)；四轮接口冻结与决策记录（含 M2 的 D1–D42、
@@ -44,14 +44,14 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 
 | 命令 | 层 | 说明 |
 |---|---|---|
-| `idx status [--json] [--why] [--excluded] [--worktree]` | 确定性 | 六行漂移报告（`--json` 给机器读）；`--why` 出闸门丢弃/退役/`F!`/`S?` 明细 |
+| `idx status [--json] [--why] [--excluded] [--worktree]` | 确定性 | **第 1 行是裁决**（`CLEAN`/`STALE`，与 `idx read` 头行同一套词），其后六行漂移报告（`--json` 给机器读）；`--why` 出闸门丢弃/退役/`F!`/`S?` 明细 |
 | `idx read <path>...` | 确定性 | **新鲜度先于内容**：第一行恒为 `CLEAN`/`STALE`/`UNVERIFIABLE`/`OVERDUE` |
 | `idx verify [--quiet]` | 确定性 | 门禁语义：**只用覆盖谓词**（提交↔提交），有漂移 exit 1 |
 | `idx verify --deep` | 确定性 | 逐条检查不变量：只机械断言 `I1`/`I2`/`I3`，其余六条恒报 `UNVERIFIABLE` |
 | `idx repos` | 确定性 | 多仓库总览（读本机配置的 `[[repo]]`），绝不跑工作区谓词 |
 | `idx sync [--all] [--rev R]` | **生成（花钱）** | 增量：只处理漂移文件；`--all` 整份重做；同一提交重跑命中缓存、零调用 |
 | `idx build [--rev R]` | **生成（花钱）** | 全量重建；**未配置模型时写骨架条目**（免费，仍可校验/可进门禁） |
-| `idx init [--hook[=off]]` | 接入 | 写 `.idx.toml`；装/卸 pre-commit 门禁（**不产生任何 commit**） |
+| `idx init [--hook[=off]]` | 接入 | 写 `.idx.toml`；装/卸 pre-commit 门禁（**不产生任何 commit**）。钩子写死 idx 的**绝对路径**（R9，不依赖 PATH），二进制缺失/不可执行时**打警告并放行**——绝不卡住提交；svn/dir 下装不了（无"提交"可挂载），`verify` 走 CI |
 | `idx cache gc\|stat` | 接入 | 内容寻址缓存的清理与统计（`stat.tsv` 只报不删） |
 | `idx-mcp` | MCP | 只读三工具 `idx_read`/`idx_status`/`idx_verify`，见 [M4 冻结](docs/plan/M4-MCP.md) |
 

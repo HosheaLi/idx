@@ -9,7 +9,9 @@
 
 ```
 idx status  [--repo P] [--json] [--why] [--excluded] [--worktree]
-                                        漂移报告（零模型）；--why 出闸门丢弃明细，
+                                        漂移报告（零模型）：**第 1 行是裁决**（CLEAN/STALE，
+                                        词汇与 read 的头行一致，§9.2），其后六行恒打印；
+                                        --why 出闸门丢弃明细，
                                         --excluded 出排除明细（§9.1.2），
                                         --worktree 额外比对工作区（§3.4，可能慢）
 idx read    [--repo P] <path>...         读条目：新鲜度先于内容输出
@@ -19,6 +21,9 @@ idx sync    [--repo P] [--all] [--rev R] 增量：只处理漂移文件；--rev 
 idx build   [--repo P] [--rev R]         全量重建
 idx repos                                多仓库总览
 idx init    [--repo P] [--hook] [--hook=off]
+                                        接入：写 .idx.toml；--hook 装只读门禁。
+                                        钩子写死 idx 的**绝对路径**（R9），二进制缺失/
+                                        不可执行时打警告并 exit 0 放行——绝不卡住提交
 idx cache   gc | stat
 ```
 
@@ -39,8 +44,10 @@ idx cache   gc | stat
 > **确定性层对仓库只读。** 包括不写 `.git/index`——因此自建 stat 缓存（§3.2）。
 > 这条性质在门禁场景下值钱：一个会写 git 内部文件的 pre-commit 钩子，出错时更难解释。
 >
-> **钩子只对 git / svn backend 存在**——无 VCS 就没有"提交"这个动作，也就没有可挂载的时机。
-> `dir` backend 下 `verify` 仍可用（进 CI / Makefile），但没有门禁语义。
+> **钩子只对 git backend 存在**——无 VCS 就没有"提交"这个动作，也就没有可挂载的时机；
+> svn 的钩子在**服务端**，客户端装不了，`idx init --hook` 在 svn / dir 上直接拒绝
+> 并引导"请在 CI 或 Makefile 里跑 `idx verify`"。
+> `dir` / `svn` backend 下 `verify` 仍可用（进 CI / Makefile），只是没有门禁语义。
 
 > **命令面里没有自动提交。** 早期草案有 `--auto=off|commit|push`，已删除：
 > 它与 [PRD R5](PRD.md)（不产生任何 commit）、R8（钩子只读）、§6 非目标直接冲突。
@@ -1327,10 +1334,11 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 > "集合内发生了什么"，而"集合本身还作不作数"是另一层的问题（[TESTING §2](TESTING.md)）。
 > `read`（§1.1）用的是同一道门，所以两处的 `OVERDUE`/`UNVERIFIABLE` 文案必须一致。
 
-`status` 报的是**六个互不相同的集合运算结果**（零模型、零网络）：
+`status` 报的是**一行裁决 + 六个互不相同的集合运算结果**（零模型、零网络）：
 
 ```
 $ idx status
+CLEAN 覆盖 HEAD（abc1234def5678901234567890abcdef12345678） | 覆盖集合 6616 个文件
 STALE        漂移 3 个       src/auth/a1.go, src/api/h1.go, ...
 MISSING      缺条目 2 个     src/new/feature.go, src/new/util.go
 ORPHAN       幽灵条目 1 个   src/old/legacy.go（文件已不在覆盖集合内）
@@ -1338,6 +1346,23 @@ UNVERIFIABLE 无法判定        src_id 不在本地（浅克隆 / amend 后 gc�
 GATE         丢弃 4 条       闸门丢弃明细，`idx status --why`
 EXCLUDED     排除 27 个      ├ 超过体积上限 2 个（**是 .java**）├ 二进制 24 个 └ 非 UTF-8 1 个
 ```
+
+**第 1 行是裁决，不是行标签**（2026-10-15 补，接口冻结 §8 修订 R-1）。这条区分是必需的：
+六行报告的第 1 行是 `STALE` 行标签，而**干净的索引在那里的计数也是 0**——
+在裁决行出现之前，"干净索引的文本输出第一行写着 STALE、同一份数据的 `--json`
+`status` 字段却写着 CLEAN"是真实现状，人、脚本与 MCP 的 `idx_status` 都会读反。
+
+| 裁决行 | 何时出现 | 与 `--json` 的关系 |
+|---|---|---|
+| `CLEAN 覆盖 HEAD（src_id） \| 覆盖集合 N 个文件` | L1 且覆盖谓词为真 | `"status": "CLEAN"` |
+| `STALE 未覆盖 HEAD（src_id → HEAD） \| 覆盖集合内 M 个文件已变` | L1 且覆盖谓词为假 | `"status": "STALE"` |
+| `CLEAN 工作区与基线一致（src_id；本次未做提交级比对） \| …` | `--worktree`（L2）且工作区摘要全符 | `"status": "CLEAN"` |
+| `STALE 工作区 M 个文件与基线不符（含未提交；本次未做提交级比对） \| …` | L2 且工作区摘要不符 | `"status": "STALE"` |
+
+> 裁决行的词汇与 `idx read` 的头行（§1.1）**同一套**：同一条消息在三条命令上是同一个词。
+> L2 的两行刻意**不**说"覆盖 / 未覆盖 HEAD"——`--worktree` 只跑工作区谓词，
+> 提交级比对正是它省掉的那两条子进程（§3.4）；在 L2 上说"未覆盖"就是谎报，
+> 而"无法判定就别说成没问题"是 PRD §8 的硬纪律。
 
 | 状态 | 含义 | 在哪个 backend 下可能出现 |
 |---|---|---|
