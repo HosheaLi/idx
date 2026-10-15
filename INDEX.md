@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"30efb69f5be09415b4089ad8dcb187fb88481b33","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"95124a7de46c30b691a4c0865e671ce96a46b08a","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -11,9 +11,9 @@
 
 ## CONTEXT.md 6245682443bf
 
-## PRD.md a469217eadbd
+## PRD.md 3c9fa36b8c84
 
-## README.md 555ad3145e3c
+## README.md 90f91fc58d2a
 
 ## TESTING.md 3fb370699a23
 
@@ -358,3 +358,5 @@
 ## internal/tomlx/tomlx.go 98bddf201768
 
 ## internal/tomlx/tomlx_test.go c5c14291d48b
+
+## skills/idx/SKILL.md 0cb4d72d16f3
