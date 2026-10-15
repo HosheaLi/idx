@@ -1,47 +1,51 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"101b92e61d4c5a3fd2e1fa156c767d6733796ed2","cov":"34f7682fd3bc"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"1a9cca4bb3c3287a6bca4bcafa125f98bc107bb6","cov":"34f7682fd3bc"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
-## .github/workflows/ci.yml 73d8b5a2fc5a
+## .github/workflows/ci.yml dd7e1d210c12
 
-## ARCHITECTURE.md 3ffcc5f22a90
+## ARCHITECTURE.md 8344eab4349a
 
-## CONTEXT.md e505a7883f61
+## CONTEXT.md 6245682443bf
 
-## PRD.md 83e49160b18c
+## PRD.md 249b24b3f3bd
 
-## README.md 3f6edfa80dfc
+## README.md f42f52d746a4
 
-## TESTING.md f06a869a3cfe
+## TESTING.md 3707bb16f2af
 
 ## cmd/idx-mcp/main.go e4bdf065a165
 
 ## cmd/idx/main.go 0ce474623546
 
-## docs/DOC-MAP.md 24b544c64036
+## docs/DOC-MAP.md 4e3cb984fa7e
 
-## docs/adr/0002-工作区谓词与-racy-git.md a6a1e3887097
+## docs/METRICS.md 794dcab3a35f
 
-## docs/adr/0003-VCS-无关化.md fda9872265a6
+## docs/adr/0002-工作区谓词与-racy-git.md 37e10b24cd9f
 
-## docs/adr/README.md fb7a9c846c99
+## docs/adr/0003-VCS-无关化.md 7c07dacb9a5d
 
-## docs/plan/M1-phase1-接口冻结.md 96a022c8265b
+## docs/adr/README.md 64c9f75c50fe
 
-## docs/plan/M1.5-接口冻结.md b3adb1877017
+## docs/plan/M2-接口冻结.md 3ca80f4dafe6
 
-## docs/plan/M2-接口冻结.md 8e0e5b62acab
+## docs/plan/M2-端到端演练.py d93b8840f6c4
 
-## docs/plan/M2-端到端演练.py 26e96a4e9adb
+## docs/plan/M2.5-端到端演练.py d733a4046c32
 
-## docs/plan/M2.5-端到端演练.py cf9ab86a9687
-
-## docs/plan/M3-svn.md 775c4c5c3c32
+## docs/plan/M3-svn.md 2e5f325ca6d0
 
 ## docs/plan/M4-MCP.md 05f9eb7fce10
+
+## docs/plan/archive/M1-phase1-接口冻结.md 96a022c8265b
+
+## docs/plan/archive/M1.5-接口冻结.md b3adb1877017
+
+## docs/plan/archive/README.md 8f4388244c78
 
 ## docs/research/00-调研总结.md 479a4ddff819
 
@@ -61,7 +65,7 @@
 
 ## docs/research/08-真实工程实测.md 1819d9d5c7fc
 
-## docs/research/README.md a2ece2355b12
+## docs/research/README.md 9d4c9f23421c
 
 ## docs/research/proto/analyze.py f6165fc43204
 
@@ -178,6 +182,10 @@
 ## internal/coverage/toml.go e589d6598ff9
 
 ## internal/coverage/toml_test.go 908212d5b063
+
+## internal/doccheck/doc.go 3aa3a77d857a
+
+## internal/doccheck/doccheck_test.go abb135342a7c
 
 ## internal/drift/classify_test.go 0d968f7471f7
 
