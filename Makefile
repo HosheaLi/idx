@@ -1,0 +1,42 @@
+# idx 的检查入口：本地 `make check` 与 CI 跑的是同一组命令，
+# 避免"本地绿、CI 红"（.github/workflows/ci.yml 逐条调用这些目标）。
+
+GO ?= go
+
+.PHONY: all check fmt vet test cover build perf clean
+
+all: check
+
+# check 是提交前的最小闭环：格式 + 静态检查 + 全量测试。
+check: fmt vet test
+
+fmt:
+	@unformatted=$$(gofmt -l .); \
+	if [ -n "$$unformatted" ]; then \
+	    echo "gofmt 需要格式化："; echo "$$unformatted"; exit 1; \
+	fi; \
+	echo "gofmt 干净"
+
+vet:
+	$(GO) vet ./...
+
+test:
+	$(GO) test ./...
+
+# cover 与 test 同源，只是多打覆盖率：CI 用它（全绿 + 覆盖率可见）。
+# 覆盖率**不设硬门槛**——TESTING §3 明确"不测覆盖率数字本身"，
+# 纯函数包 ≥90% 是评审口径，不是 CI 断言。
+cover:
+	$(GO) test ./... -cover
+
+build:
+	$(GO) build ./...
+
+# 性能验收：按 TESTING §5 的夹具纪律（真实形态目录树 + file:// 克隆态），
+# 会建 6.8k 文件，所以**不在 check 里**，显式跑。
+perf:
+	IDX_PERF=1 $(GO) test ./internal/cmd/ -run TestStatusPerformance -v
+	IDX_PERF=1 $(GO) test ./internal/cmd/ -run TestDirStatus -v
+
+clean:
+	rm -f idx idx-mcp

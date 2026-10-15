@@ -1,0 +1,54 @@
+# CI：与本地 `make check` 同源——这里跑的每条命令，开发者在本机都能逐字复现。
+#
+# ⚠️ 仓库当前**没有配置远端**（PRD R9 的开源交付尚未落地），所以本文件要等
+# push 到 GitHub 之后才会被执行；在那之前，等价命令由 `make check` 在本地跑。
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # 版本只有一个来源：go.mod 的 go 指令（不在这里重复写死）。
+          go-version-file: go.mod
+          cache: true
+
+      # svnsrc 的契约测试会真跑 svn CLI（M3 的判据之一），
+      # ubuntu runner 不保证自带，显式装。
+      - name: 装 svn
+        run: sudo apt-get update && sudo apt-get install -y subversion
+
+      - name: 格式
+        run: make fmt
+
+      - name: 静态检查
+        run: make vet
+
+      - name: 测试与覆盖率
+        run: make cover
+
+      # 索引门禁：INDEX.md 必须覆盖当前 HEAD（README 的 CI 判据）。
+      # exit 1（真漂移）与 3（未建立索引 / 环境错误）→ 红；
+      # 0 与 2（无法判定）→ 绿——2 在干净检出上是正常状态，
+      # 让它染红 CI 正是 README 警告过的那个坑。
+      - name: 索引门禁
+        run: |
+          go build -o /tmp/idx ./cmd/idx
+          set +e
+          /tmp/idx verify
+          code=$?
+          set -e
+          case "$code" in
+            0|2) echo "idx verify exit=$code → 绿" ;;
+            *)   echo "idx verify exit=$code → 红"; exit 1 ;;
+          esac
