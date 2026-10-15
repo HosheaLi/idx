@@ -25,6 +25,9 @@ func newSVNFixture(t *testing.T) *svnFixture {
 	t.Helper()
 	requireTool(t, "svn")
 	requireTool(t, "svnadmin")
+	// 同 newDirFixture：不钉住本机配置目录，就会读开发者真实的 config.toml
+	// ——配了模型的人跑 make check 会在这里真发请求（TESTING §4.2）。
+	t.Setenv("IDX_CONFIG_DIR", t.TempDir())
 
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

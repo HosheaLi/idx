@@ -20,6 +20,11 @@ type dirFixture struct {
 
 func newDirFixture(t *testing.T) *dirFixture {
 	t.Helper()
+	// **必须钉住本机配置目录**（同 cli_test.go 的 newFixture）：不钉就会去读开发者真实的
+	// `~/.config/idx/config.toml`。按文档配好模型的人（这是推荐配置）跑 `make check` 时，
+	// 下面那些"期望骨架条目、exit 0"的用例会去**真发网络请求**，然后按 exit 3 全红。
+	// 2026-10-15 真机验收（第一次真的配了 key）当场踩到——测试必须自洽（TESTING §4.2）。
+	t.Setenv("IDX_CONFIG_DIR", t.TempDir())
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatalf("EvalSymlinks(%s): %v", root, err)
