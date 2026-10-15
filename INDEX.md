@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"0439011407a08751cd34af16714f9855db008719","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"eac928198e1762dc5da642d4351f20f8a26e1dcf","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
