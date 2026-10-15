@@ -81,7 +81,7 @@ func runBuild(args []string, stdout, stderr io.Writer) int {
 		return exitGenFail
 	}
 	if len(res.failures) > 0 {
-		return writeFileGenFailed(p, stderr, res)
+		return writeFileGenFailed(p, ms, stderr, res)
 	}
 
 	// I5：**写入前重新求值身份**（D34）。标记是断言不是日志——一次运行只允许

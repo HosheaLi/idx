@@ -22,6 +22,20 @@ import (
 // 两份枚举必然漂移，漂移的表现是「一边加了 svn，另一边不认识」。
 type Kind = indexfile.Kind
 
+// Submoduler 是 Source 的**可选能力**：报告 rev 上的 submodule（gitlink）路径。
+//
+// 它刻意**不是** `Source` 的方法：只有 git 有 gitlink 这个概念，把它并进接口
+// 会逼 dir/svn 各写一个恒空的实现，还要动契约套件。调用方用类型断言探测：
+//
+//	if sm, ok := p.src.(source.Submoduler); ok { … }
+//
+// 存在理由（M5 的 G2）：submodule 的内容不在本仓库、`Read` 必定失败，所以它
+// **不进覆盖集合**——这是对的；错的是**没有任何输出告诉读者它存在**。真机验收里
+// RepoA 的两个真实依赖（GRDB.swift / Factory）就这么对 agent 隐身了。
+type Submoduler interface {
+	Submodules(ctx context.Context, rev string) ([]string, error)
+}
+
 const (
 	KindGit = indexfile.KindGit
 	KindSVN = indexfile.KindSVN

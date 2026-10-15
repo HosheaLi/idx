@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 
 	"github.com/HosheaLi/idx/internal/coverage"
@@ -134,7 +135,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	} else {
 		// 状态文件读不出来时 GATE 那一格写 `?` 而不是 0（PRD §8 点名的失败模式：
 		// 把"无法判定"当成"没问题"），并在 stderr 说明原因。
-		printStatus(stdout, statusVerdictLine(l2, p, s, rep), rep, s.excluded, gateCountText(st))
+		printStatus(stdout, statusVerdictLine(l2, p, s, rep), rep, s, st)
 		if st.rejectedErr != nil {
 			fmt.Fprintf(stderr, "状态文件读取失败，GATE 计数不可信: %v\n", st.rejectedErr)
 		}
@@ -171,16 +172,6 @@ func statusName(rep drift.Report) string {
 		return string(drift.Stale)
 	}
 	return string(drift.Clean)
-}
-
-// gateCountText 渲染 GATE 那一格的计数：读不出来写 `?`，绝不写 0（PRD §8）。
-func gateCountText(st indexState) string {
-	if st.rejectedErr != nil {
-		return "?"
-	}
-	// 不用 strconv：本包有一个同名包级函数（repos_test.go），
-	// 那条声明会让任何文件 import "strconv" 时整包编译失败。
-	return fmt.Sprintf("%d", len(st.rejected))
 }
 
 // stateReadError 把两个状态文件的读取失败合成一个错误（nil = 都能读）。
@@ -254,23 +245,159 @@ func statusVerdictLine(l2 bool, p *project, s *snapshot, rep drift.Report) strin
 	}
 }
 
-// printStatus 打判决行 + 六行报告。**七行恒打印**（判决行在前），空状态的路径段写 `-`：
+// printStatus 打判决行 + 七行报告。**八行恒打印**（判决行在前），空状态的路径段写 `-`：
 // E2E 要逐行断言，行数随状态变化会让断言依赖上下文（接口冻结 §4.2）。
 //
 // 判决行是 2026-10-15 补的（M2 冻结 §8 的修订 R-1）：在那之前"第一行是裁决"
 // 这条性质在 `status` 上只是**碰巧成立**——行标签的第一个词恰好是 STALE。
 //
-// rejected 是**渲染好的**计数文本：正常是数字，状态文件读不出来时是 `?`
-// ——"无法判定"必须与"确实 0 条"在输出上当场分得开（PRD §8）。
-func printStatus(w io.Writer, verdict string, rep drift.Report, excluded coverage.Excluded, rejected string) {
+// M5 的 P6 把 GATE 拆成两行（冻结修订 R-2）：
+//
+//	GATE   闸门/规则判定没让它进索引（单条约束或字段级）——**不阻塞写标记**
+//	FAILED 整文件失败（F 类）——**阻塞写标记**，索引里那个文件没有条目
+//
+// 拆之前的单一计数把两族混在一起：真机验收里一个 2 文件的小仓库显示
+// `GATE 丢弃 6 条 └ 其他 6`，而那 6 条全是先前失败运行的**整文件失败**记录，
+// 闸门一条都没丢。两族的后果完全不同（一个只是少条约束，一个是文件消失），
+// 混在一起报等于把后者藏进前者的噪音里。
+func printStatus(w io.Writer, verdict string, rep drift.Report, s *snapshot, st indexState) {
+	rb := bucketRejects(st)
 	fmt.Fprint(w, verdict)
 	fmt.Fprintf(w, "STALE        漂移 %d 个       %s\n", len(rep.Stale), pathList(rep.Stale))
 	fmt.Fprintf(w, "MISSING      缺条目 %d 个     %s\n", len(rep.Missing), pathList(rep.Missing))
 	fmt.Fprintf(w, "ORPHAN       幽灵条目 %d 个   %s\n", len(rep.Orphan), orphanList(rep.Orphan))
 	// UNVERIFIABLE 走前置门短路（上面已返回），能走到这里就一定是可重算的。
 	fmt.Fprintf(w, "UNVERIFIABLE 无法判定        %s\n", dash())
-	fmt.Fprintf(w, "GATE         丢弃 %s 条       %s\n", rejected, "闸门丢弃明细，`idx status --why`")
-	fmt.Fprintf(w, "EXCLUDED     排除 %d 个      %s\n", excludedTotal(excluded), excludedSummary(excluded))
+	fmt.Fprintf(w, "GATE         丢弃 %s 条       %s\n", rb.gateText(), rb.gateBreakdown(rejectBucketMax))
+	fmt.Fprintf(w, "FAILED       整文件失败 %s 条  %s\n", rb.failedText(), rb.failedNote())
+	fmt.Fprintf(w, "EXCLUDED     排除 %d 个      %s\n", excludedTotal(s.excluded), excludedSummary(s.excluded, len(s.submodules)))
+}
+
+// rejectBuckets 是 rejected.tsv 记录的两族划分（M5 的 P6）。
+//
+// **恒打印**：计数为 0 也要占一行（`-`），否则读者要靠"行在不在"判断有没有问题。
+type rejectBuckets struct {
+	byGate map[string]int // 非 F 类：原因名 → 条数（原因名来自 upgrade 的 Gate 字段）
+	gateN  int
+	failed int   // F 类（`F:格式` / `F3:非中文`）：整文件失败
+	err    error // 状态文件读不出来：计数不可信，写 `?`（PRD §8）
+}
+
+// bucketRejects 按 Gate 前缀分流：`F` 开头是整文件失败（D28 的 F 类），其余是闸门/规则级。
+//
+// 判据取"前缀 F"而不是枚举：upgrade 与 cmd 里的 F 类 Gate 只有 `F:格式` 与
+// `F3:非中文` 两种，而它们与 S 类（`S3:长度`/`S4:条数`）的后果**相反**——
+// 前者让文件从索引里消失、阻塞写标记，后者只丢一条约束。
+func bucketRejects(st indexState) rejectBuckets {
+	rb := rejectBuckets{byGate: map[string]int{}, err: st.rejectedErr}
+	if st.rejectedErr != nil {
+		return rb
+	}
+	for _, r := range st.rejected {
+		if strings.HasPrefix(r.Gate, "F") {
+			rb.failed++
+			continue
+		}
+		rb.byGate[r.Gate]++
+		rb.gateN++
+	}
+	return rb
+}
+
+// rejectBucketMax 是 **status 行**里最多列几个原因，其余并成"其他"。
+// `--why` 是明细视图，列全部（不设上限）。
+const rejectBucketMax = 3
+
+func (rb rejectBuckets) gateText() string {
+	if rb.err != nil {
+		return "?"
+	}
+	return fmt.Sprintf("%d", rb.gateN)
+}
+
+// gateBreakdown 按**条数降序**列出原因名；limit > 0 时只列前 limit 个，
+// 其余并成"其他 N 条（M 种原因）"。
+//
+// 用真实原因名而不是 `G1/G2/G3/其他` 的固定四桶：真机验收里 `其他 360` 才是
+// 大头（S 长度超限），而固定桶把它藏在最后一位——名字一露出来，用户当场就知道
+// 该改什么（改上限，还是改 prompt）。
+//
+// limit 的两个用法：status 行取拒绝rejectBucketMax（一行读得完）；
+// `--why` 取 0 = 全部列出（那本来就是明细视图）。
+func (rb rejectBuckets) gateBreakdown(limit int) string {
+	if rb.err != nil {
+		return "状态文件读不出来，计数不可信"
+	}
+	if rb.gateN == 0 {
+		return dash()
+	}
+	type kv struct {
+		name string
+		n    int
+	}
+	list := make([]kv, 0, len(rb.byGate))
+	for name, n := range rb.byGate {
+		list = append(list, kv{name, n})
+	}
+	// 条数降序；同数按名字升序，保证输出稳定（E2E 逐行断言要求确定性）。
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].n != list[j].n {
+			return list[i].n > list[j].n
+		}
+		return list[i].name < list[j].name
+	})
+	if limit > 0 && len(list) > limit {
+		rest, kinds := 0, 0
+		for _, x := range list[limit:] {
+			rest += x.n
+			kinds++
+		}
+		list = append(list[:limit], kv{fmt.Sprintf("其他 %d 条（%d 种原因）", rest, kinds), 0})
+		// 名字里已经带了条数，所以下面拼 `%s %d` 时不再重复报数。
+		parts := make([]string, 0, len(list))
+		for i, x := range list {
+			mark := "├"
+			if i == len(list)-1 {
+				mark = "└"
+			}
+			if x.n == 0 {
+				parts = append(parts, fmt.Sprintf("%s %s", mark, x.name))
+				continue
+			}
+			parts = append(parts, fmt.Sprintf("%s %s %d", mark, x.name, x.n))
+		}
+		return strings.Join(parts, "  ")
+	}
+	parts := make([]string, 0, len(list))
+	for i, x := range list {
+		mark := "├"
+		if i == len(list)-1 {
+			mark = "└"
+		}
+		parts = append(parts, fmt.Sprintf("%s %s %d", mark, x.name, x.n))
+	}
+	return strings.Join(parts, "  ")
+}
+
+func (rb rejectBuckets) failedText() string {
+	if rb.err != nil {
+		return "?"
+	}
+	return fmt.Sprintf("%d", rb.failed)
+}
+
+// failedNote 说明这一行的**后果**（这是它与 GATE 行分开的全部理由）。
+//
+// 措辞刻意写"历史累计"：rejected.tsv 只增不减（它是 I3 的证据），所以一次
+// 成功重建之后旧记录仍在——不写清楚，用户会以为**当前**这份索引缺了那些文件。
+func (rb rejectBuckets) failedNote() string {
+	if rb.err != nil {
+		return "状态文件读不出来，计数不可信"
+	}
+	if rb.failed == 0 {
+		return dash()
+	}
+	return "历史累计；整文件失败会阻塞写标记，那些文件在索引里没有条目（`idx status --why` 出明细）"
 }
 
 // indexState 是 `--why` 需要的一次性读入结果：两个状态文件 + 索引条目。
@@ -302,7 +429,7 @@ func (p *project) readIndexState() indexState {
 // printWhy 是 `--why` 的明细（**顺序固定**，E2E 逐行断言）：
 //
 //	1 DIGEST_MISSING …        基线缺失/非法的条目（§3.3，"内容真改了却报 stale=0"就在这里）
-//	2 GATE 丢弃 N 条  ├ G1 …  rejected.tsv 按闸门列分四桶（§6 + D23/D28）
+//	2 GATE 丢弃 N 条  ├ <原因名> …  rejected.tsv 里非 F 类的记录，按原因列名（§6 + D23）
 //	3 RETIRED 待裁决 N 条 …   §7.3 的待裁决队列 = retired.tsv（D27）
 //	4 F! 截断 N 条 …          §4.2 的降级职责，`status` 计数它
 //	5 S? 推断 N 条 …          §4.2 的"模型推断、必须自己核实"，`status` 计数它
@@ -315,9 +442,11 @@ func printWhy(w io.Writer, rep drift.Report, st indexState) {
 	if st.rejectedErr != nil {
 		fmt.Fprintf(w, "GATE 读取 rejected.tsv 失败: %v\n", st.rejectedErr)
 	} else {
-		g1, g2, g3, other := classifyGates(st.rejected)
-		fmt.Fprintf(w, "GATE 丢弃 %d 条  ├ G1 %d  ├ G2 %d  ├ G3 %d  └ 其他 %d\n",
-			len(st.rejected), g1, g2, g3, other)
+		// 与 status 的 GATE 行**共用同一个渲染器**（M5 的 P6）：两处各写一遍分桶，
+		// 迟早出现"上面说 S3:长度 360、下面说 其他 360"。整文件失败不在这里
+		// ——它是另一族，见下面的 INTEGRITY 行（那才是它的正确出口）。
+		rb := bucketRejects(st)
+		fmt.Fprintf(w, "GATE 丢弃 %d 条  %s\n", rb.gateN, rb.gateBreakdown(0))
 	}
 
 	if st.retiredErr != nil {
@@ -447,13 +576,21 @@ func excludedTotal(e coverage.Excluded) int {
 	return len(e.OverSize) + len(e.Minified) + len(e.PathExcluded)
 }
 
-// excludedSummary 打三个桶的计数。
-func excludedSummary(e coverage.Excluded) string {
-	if excludedTotal(e) == 0 {
+// excludedSummary 打五个桶的计数（M5 的 G1/G2 把后两格补上）。
+//
+// 补之前只有前三个"违规桶"（体积 / 压缩产物 / 路径排除），而 `后缀非白名单`
+// 只在 `--excluded` 里出现、`submodule` 哪儿都不出现。真机验收的后果：
+// 一个 558 跟踪文件的 iOS 工程显示 `排除 1 个`，实际有 163 个文件被后缀规则挡掉、
+// 2 个 submodule 隐形——**读者以为几乎全被索引了**。
+//
+// 前三个桶的口径不变（那是"可疑的排除"，值得强调）；后两格是"结构性没进来"，
+// 名字自带解释。
+func excludedSummary(e coverage.Excluded, submodules int) string {
+	if excludedTotal(e)+e.WrongExt+submodules == 0 {
 		return dash()
 	}
-	return fmt.Sprintf("├ 超过体积上限 %d 个  ├ 压缩产物 %d 个  └ 路径排除 %d 个",
-		len(e.OverSize), len(e.Minified), len(e.PathExcluded))
+	return fmt.Sprintf("├ 超过体积上限 %d 个  ├ 压缩产物 %d 个  ├ 路径排除 %d 个  ├ 后缀非白名单 %d 个  └ submodule %d 个",
+		len(e.OverSize), len(e.Minified), len(e.PathExcluded), e.WrongExt, submodules)
 }
 
 // maxListedPaths 是每行最多列出的路径数：超出的用 `, ...` 收尾，

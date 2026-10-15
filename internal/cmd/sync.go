@@ -76,7 +76,7 @@ func runSync(args []string, stdout, stderr io.Writer) int {
 		return exitGenFail
 	}
 	if len(res.failures) > 0 {
-		return writeFileGenFailed(p, stderr, res)
+		return writeFileGenFailed(p, ms, stderr, res)
 	}
 
 	// I5：**写入前重新求值身份**（D34，与 build 同构）。标记是断言不是日志——
@@ -740,13 +740,88 @@ func equalStrings(a, b []string) bool {
 // "上次是哪几个文件没生成出来"；而 INDEX.md 一个字节都不动
 // （部分成功的索引不可断言，§4.1 规则 3 的反面 + I5′）。
 // 已算出的模型产物留在内容寻址缓存里，重跑续做——这就是"可重试"的落地。
-func writeFileGenFailed(p *project, stderr io.Writer, res *indexResult) int {
+// writeFileGenFailed 报告整文件失败（D28 的 F 类）：**不写索引**，exit 3。
+//
+// M5 的 P5：真机验收里第一次把模型名写错，用户看到的只有一行
+// `整文件生成失败 2 个（不写索引，产物已进缓存，可重跑续做）`——真因
+// （`HTTP 400: The supported API model names are deepseek-flash, …`）埋在
+// `.git/idx/rejected.tsv` 里，而"可重跑续做"对**配置类错误是误导**：
+// 改配置之前重跑永远不会成功。所以这里分两类讲。
+func writeFileGenFailed(p *project, ms *modelState, stderr io.Writer, res *indexResult) int {
 	if err := p.appendStateFiles(res); err != nil {
 		fmt.Fprintf(stderr, "写入状态文件失败: %v\n", err)
 	}
+
+	snippets := failureSnippets(res, maxFailureSnippets)
+
+	if isConfigClassFailure(res) {
+		fmt.Fprintf(stderr, "整文件生成失败 %d 个（不写索引）: %s\n",
+			len(res.failures), strings.Join(res.failures, "; "))
+		printSnippets(stderr, snippets)
+		fmt.Fprintf(stderr,
+			"这不是内容问题：检查本机配置 [model] 的 base_url / name（当前 name=%q）。"+
+				"修好后重跑即可——已成功的文件走了内容寻址缓存，不必重算。\n", ms.cfg.Name)
+		return exitGenFail
+	}
+
 	fmt.Fprintf(stderr, "整文件生成失败 %d 个（不写索引，产物已进缓存，可重跑续做）: %s\n",
 		len(res.failures), strings.Join(res.failures, "; "))
+	printSnippets(stderr, snippets)
+	fmt.Fprintf(stderr, "明细见 %s（或 `idx status --why`）\n", filepath.Join(p.stateDir(), "rejected.tsv"))
 	return exitGenFail
+}
+
+// maxFailureSnippets 是打到屏幕上的原始错误条数上限。
+//
+// 2 条够定位（同一个配置错误会在每个文件上复制一遍），再多只会把真正有用的那一行淹掉；
+// 完整明细永远在 rejected.tsv 里。
+const maxFailureSnippets = 2
+
+// failureSnippets 取最多 n 条**整文件失败**的原始摘要（去重：同一个配置错误
+// 会在 N 个文件上原样重复，打 N 遍没有意义）。
+//
+// vetoes 里同时躺着闸门丢弃（G1/G2/S3）与整文件失败（Gate 形如 `F:格式`），
+// 这里只要后者——前者不阻塞写标记（R7），报错了反而误导。
+func failureSnippets(res *indexResult, n int) []string {
+	failed := map[string]bool{}
+	for _, f := range res.failures {
+		failed[f] = true
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, v := range res.vetoes {
+		if !failed[v.Path] || seen[v.Text] {
+			continue
+		}
+		seen[v.Text] = true
+		out = append(out, v.Text)
+		if len(out) == n {
+			break
+		}
+	}
+	return out
+}
+
+// isConfigClassFailure 判断这次失败是不是**配置类**（而不是内容类）。
+//
+// 判据是 client 层固定会写进错误文本的东西：`HTTP 4xx`（认证失败 / 模型名不对 /
+// base_url 写错都会落在这里）。字符匹配看起来脆，但它匹配的是**我们自己**
+// 在 client.go 里拼的固定前缀（`模型请求失败：HTTP %d：`），且只用于
+// "多打一句配置指引"这个附加动作——判错的代价是多一句提示，不是漏报失败。
+func isConfigClassFailure(res *indexResult) bool {
+	for _, v := range res.vetoes {
+		if strings.Contains(v.Text, "模型请求失败：HTTP 4") {
+			return true
+		}
+	}
+	return false
+}
+
+// printSnippets 把原始错误摘要逐条打到 stderr（缩进两格，与 status 的明细同风格）。
+func printSnippets(w io.Writer, snippets []string) {
+	for _, s := range snippets {
+		fmt.Fprintf(w, "  %s\n", s)
+	}
 }
 
 // revUnsupportedReason 说明为什么这个 backend 不接受 `--rev`。

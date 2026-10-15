@@ -178,14 +178,16 @@ func TestToolsCall_idxStatus_裁决行加六行(t *testing.T) {
 
 	body := text(t, env)
 	lines := strings.Split(body, "\n")
-	// 去掉最后一行 exit code，正文恰好七行（裁决行 + 六行）。
-	if len(lines) != 8 {
-		t.Fatalf("status 正文必须是 7 行（裁决行 + 六行），得到 %d 行:\n%s", len(lines)-1, body)
+	// 去掉最后一行 exit code，正文恰好八行（裁决行 + GATE/FAILED/EXCLUDED 等七行）。
+	if len(lines) != 9 {
+		t.Fatalf("status 正文必须是 8 行（裁决行 + 七行），得到 %d 行:\n%s", len(lines)-1, body)
 	}
 	if !strings.HasPrefix(lines[0], "CLEAN ") {
 		t.Errorf("干净索引的第 1 行必须是 CLEAN 裁决，得到 %q", lines[0])
 	}
-	for i, want := range []string{"STALE", "MISSING", "ORPHAN", "UNVERIFIABLE", "GATE", "EXCLUDED"} {
+	// FAILED 是 M5 的 P6 从 GATE 里拆出来的独立一行（冻结修订 R-2）：
+	// 它报的是"整文件失败"，与"闸门丢了一条约束"的后果相反。
+	for i, want := range []string{"STALE", "MISSING", "ORPHAN", "UNVERIFIABLE", "GATE", "FAILED", "EXCLUDED"} {
 		if !strings.HasPrefix(lines[i+1], want) {
 			t.Errorf("第 %d 行必须以 %s 开头（§9.2 的固定顺序），得到 %q", i+2, want, lines[i+1])
 		}

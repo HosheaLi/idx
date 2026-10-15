@@ -202,6 +202,10 @@ type snapshot struct {
 	digests  map[string]string // 路径 → 当前内容摘要前 12 位
 	changed  []string          // src_id → head 的提交级变化路径（仅 git）
 	files    []source.FileMeta // 本次求值用到的候选集（dir 用它算清单，D13）
+
+	// submodules 是 gitlink 路径（M5 的 G2）。非 git backend 恒空——
+	// 它们不进覆盖集合（内容不在本仓库），但要能被报出来。
+	submodules []string
 }
 
 // snapshot 求值当前状态。它是 status / verify / read 的公共前置。
@@ -288,6 +292,14 @@ func (p *project) snapshotCoverageAt(ctx context.Context, rev string) (*snapshot
 		excluded: excluded,
 		digests:  make(map[string]string, len(files)),
 		files:    files,
+	}
+	// 可选能力：只有 git 实现了 Submoduler（dir/svn 没有 gitlink 概念）。
+	if sm, ok := p.src.(source.Submoduler); ok {
+		subs, serr := sm.Submodules(ctx, rev)
+		if serr != nil {
+			return nil, serr
+		}
+		s.submodules = subs
 	}
 	for _, f := range files {
 		if d := shortDigest(f.Digest); d != "" {

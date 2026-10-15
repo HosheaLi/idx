@@ -673,3 +673,49 @@ func TestModelStats_重写也要计数(t *testing.T) {
 		t.Errorf("P7：缓存命中不花 token，账目必须是 0：\n%s", out)
 	}
 }
+
+// newHTTPErrorModel 起一个**总是返回指定 HTTP 状态**的假服务（P5 用）。
+func newHTTPErrorModel(t *testing.T, status int, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestBuild_配置类失败要给可操作指引 是 P5 的判据。
+//
+// 真机验收里第一次把模型名写错（`ds-v4.1-flash`），用户只看到一行
+// "整文件生成失败 2 个（不写索引，产物已进缓存，可重跑续做）"——真因
+// （HTTP 400 + 可用的模型名清单）只躺在 .git/idx/rejected.tsv 里，
+// 而"可重跑续做"对配置错误是**误导**：改配置前重跑永远不会成功。
+//
+// 四件事必须同时成立：① 原始报文片段上屏 ② 给出配置指引
+// ③ **不出现**"可重跑续做" ④ 一个字节都不写（D28）。
+func TestBuild_配置类失败要给可操作指引(t *testing.T) {
+	f := newFixture(t)
+	srv := newHTTPErrorModel(t, http.StatusBadRequest,
+		`{"error":{"message":"The supported API model names are deepseek-flash, but you passed ds-v4.1-flash."}}`)
+	withModelConfig(t, srv.URL, t.TempDir())
+	writeGoWorkspace(f)
+	f.commit("init")
+
+	code, out, errs := f.run("build")
+	if code != exitGenFail {
+		t.Fatalf("配置类失败应当 exit %d，实际 %d\nstdout=%s\nstderr=%s", exitGenFail, code, out, errs)
+	}
+	if !strings.Contains(errs, "HTTP 400") {
+		t.Errorf("P5①：原始报文片段必须上屏（否则用户只能去翻状态文件）:\n%s", errs)
+	}
+	if !strings.Contains(errs, "检查本机配置 [model]") {
+		t.Errorf("P5②：必须给出配置指引:\n%s", errs)
+	}
+	if strings.Contains(errs, "可重跑续做") {
+		t.Errorf("P5③：配置类错误不得出现\"可重跑续做\"（改配置前重跑必失败）:\n%s", errs)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, indexFileName)); err == nil {
+		t.Error("P5④：整文件失败时一个字节都不该写（D28）")
+	}
+}

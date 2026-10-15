@@ -177,8 +177,10 @@ func TestStatusExcludedVisibility(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit = %d，期望 0\n%s", code, out)
 	}
-	// 三桶口径（§9.1.2 的示例）：后缀非白名单（.png）不进这三个桶。
-	if !strings.Contains(out, "EXCLUDED     排除 1 个      ├ 超过体积上限 0 个  ├ 压缩产物 0 个  └ 路径排除 1 个") {
+	// 前三个桶仍是"可疑的排除"口径（§9.1.2 的示例），后两格是**结构性没进来**
+	// （M5 的 G1/G2）：后缀非白名单与 submodule。它们必须出现在同一行里——
+	// 真机验收的教训是"排除 1 个"会让 558 文件的工程看起来几乎全被索引了。
+	if !strings.Contains(out, "EXCLUDED     排除 1 个      ├ 超过体积上限 0 个  ├ 压缩产物 0 个  ├ 路径排除 1 个  ├ 后缀非白名单 1 个  └ submodule 0 个") {
 		t.Errorf("EXCLUDED 行口径不符:\n%s", out)
 	}
 
@@ -417,8 +419,8 @@ func TestStatusClean(t *testing.T) {
 		t.Fatalf("stderr 应为空，实际:\n%s", errb)
 	}
 	ls := lines(out)
-	if len(ls) != 7 {
-		t.Fatalf("status 恒为 7 行（裁决行 + 六行），实际 %d 行:\n%s", len(ls), out)
+	if len(ls) != 8 {
+		t.Fatalf("status 恒为 8 行（裁决行 + 七行），实际 %d 行:\n%s", len(ls), out)
 	}
 	want := []string{
 		// 第 1 行是**裁决**（2026-10-15 补，M2 冻结 §8 修订 R-1）：词汇与
@@ -429,7 +431,11 @@ func TestStatusClean(t *testing.T) {
 		"MISSING      缺条目 0 个     -",
 		"ORPHAN       幽灵条目 0 个   -",
 		"UNVERIFIABLE 无法判定        -",
-		"GATE         丢弃 0 条       闸门丢弃明细，`idx status --why`",
+		// GATE / FAILED 是两族（M5 的 P6，冻结修订 R-2）：前者只丢一条约束，
+		// 后者让整个文件从索引里消失并阻塞写标记。混在一行时报出来的数字
+		// 会被后者污染（真机验收：2 文件的小仓库显示"GATE 丢弃 6 条"）。
+		"GATE         丢弃 0 条       -",
+		"FAILED       整文件失败 0 条  -",
 		"EXCLUDED     排除 0 个      -",
 	}
 	for i, w := range want {

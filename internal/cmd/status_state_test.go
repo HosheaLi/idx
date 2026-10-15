@@ -16,12 +16,12 @@ import (
 // 期望值来源：规格给出的列格式 + 手算的计数与路径列表，**不从实现反推**；
 // 状态文件由夹具手写（不经 indexfile.AppendRejected），免得用实现给实现造期望值。
 
-// statusLines 是 printStatus 恒定的行数：裁决行 + 六行 = 7 行，--why 的明细追加在它们之后
+// statusLines 是 printStatus 恒定的行数：裁决行 + 七行 = 8 行，--why 的明细追加在它们之后
 // （既有 E2E 逐行断言钉着这几行，别把明细混进去比）。
 //
-// 2026-10-15：6 → 7（裁决行，接口冻结 §8 修订 R-1）。这个常量是"行数口径"的
-// 单一定义处，所以改契约时只有这里要动——那 5 条 --why 用例不必各改一遍。
-const statusLines = 7
+// 2026-10-15：6 → 7（裁决行，冻结修订 R-1）→ 8（GATE 拆出 FAILED，修订 R-2）。
+// 这个常量是"行数口径"的单一定义处，所以改契约时只有这里要动——那些 --why 用例不必各改一遍。
+const statusLines = 8
 
 // whyLines 取出 --why 追加的明细行。
 func whyLines(t *testing.T, out string) []string {
@@ -86,8 +86,12 @@ func TestStatusWhyGateBreakdownAndIntegrity(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit = %d，期望 %d\nstdout:\n%s\nstderr:\n%s", code, exitOK, out, errb)
 	}
-	if !strings.Contains(out, "GATE         丢弃 12 条       闸门丢弃明细，`idx status --why`") {
-		t.Errorf("status 的 GATE 行应按记录数计数:\n%s", out)
+	if !strings.Contains(out, "GATE         丢弃 10 条       ├ G1 2  ├ BINARY 1  ├ CACHE 1  └ 其他 6 条（6 种原因）") {
+		t.Errorf("status 的 GATE 行：12 条记录里 2 条是 F 类（整文件失败），闸门/规则级是 10 条；"+
+			"原因名要列得出来（M5 的 P6）：\n%s", out)
+	}
+	if !strings.Contains(out, "FAILED       整文件失败 2 条") {
+		t.Errorf("F 类必须单开一行（它与闸门丢弃的后果相反）：\n%s", out)
 	}
 
 	code, out, _ = f.run("status", "--why")
@@ -96,7 +100,8 @@ func TestStatusWhyGateBreakdownAndIntegrity(t *testing.T) {
 	}
 	want := []string{
 		"DIGEST_MISSING 0 个  -",
-		"GATE 丢弃 12 条  ├ G1 2  ├ G2 1  ├ G3 1  └ 其他 8",
+		// --why 是明细视图：**列全部原因**，不折叠成"其他"（status 行才折叠）。
+		"GATE 丢弃 10 条  ├ G1 2  ├ BINARY 1  ├ CACHE 1  ├ G2 1  ├ G3 1  ├ NONUTF8 1  ├ READ 1  ├ S3:长度 1  └ S4:条数 1",
 		"RETIRED 待裁决 0 条  -",
 		"F! 截断 0 条  -",
 		"S? 推断 0 条  -",
@@ -147,7 +152,7 @@ func TestStatusWhyRetiredTruncatedAndUncertain(t *testing.T) {
 	}
 	want := []string{
 		"DIGEST_MISSING 0 个  -",
-		"GATE 丢弃 0 条  ├ G1 0  ├ G2 0  ├ G3 0  └ 其他 0",
+		"GATE 丢弃 0 条  -",
 		"RETIRED 待裁决 7 条  a.go, b.go, c.go, d.go, e.go, ...",
 		"F! 截断 1 条  a.go",
 		"S? 推断 3 条  b.go, c.go",
@@ -180,7 +185,7 @@ func TestStatusWhyBrokenStateFiles(t *testing.T) {
 	}
 	// 读不出来时这一格必须是 `?` 而不是 0：PRD §8 点名的失败模式就是
 	// "把『无法判定』当成『没问题』"（task-20 的裁决）。同时 stderr 要说明原因。
-	if !strings.Contains(out, "GATE         丢弃 ? 条       闸门丢弃明细，`idx status --why`") {
+	if !strings.Contains(out, "GATE         丢弃 ? 条") || !strings.Contains(out, "FAILED       整文件失败 ? 条") {
 		t.Errorf("损坏时 GATE 那一格应写 ?:\n%s", out)
 	}
 	if !strings.Contains(errb, "rejected.tsv") || !strings.Contains(errb, "计数不可信") {
@@ -250,7 +255,7 @@ func TestStatusWhyNoStateFiles(t *testing.T) {
 	}
 	want := []string{
 		"DIGEST_MISSING 0 个  -",
-		"GATE 丢弃 0 条  ├ G1 0  ├ G2 0  ├ G3 0  └ 其他 0",
+		"GATE 丢弃 0 条  -",
 		"RETIRED 待裁决 0 条  -",
 		"F! 截断 0 条  -",
 		"S? 推断 0 条  -",
@@ -295,7 +300,7 @@ func TestStatusWhyOnlyRetiredBroken(t *testing.T) {
 	why := whyLines(t, out)
 	want := []string{
 		"DIGEST_MISSING 0 个  -",
-		"GATE 丢弃 1 条  ├ G1 1  ├ G2 0  ├ G3 0  └ 其他 0",
+		"GATE 丢弃 1 条  └ G1 1",
 		"RETIRED 读取 retired.tsv 失败: ",
 		"F! 截断 0 条  -",
 		"S? 推断 0 条  -",

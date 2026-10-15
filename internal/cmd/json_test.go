@@ -438,7 +438,9 @@ func TestStatusJSONCountsMatchTextMode(t *testing.T) {
 	// 与文本模式逐字对照（同源判据）：--why 的行里出现同样的数字与路径。
 	_, whyOut, _ := f.run("status", "--why")
 	for _, line := range []string{
-		"GATE 丢弃 12 条  ├ G1 2  ├ G2 1  ├ G3 1  └ 其他 8",
+		// 文本的 GATE 行只算非 F 类（10 条），F 类 2 条由 FAILED 行与 INTEGRITY 行表达；
+		// JSON 侧的 gate.rejected=12 / file_failures=2 与它们同源（J2）。
+		"GATE 丢弃 10 条  ├ G1 2  ├ BINARY 1  ├ CACHE 1  ├ G2 1  ├ G3 1  ├ NONUTF8 1  ├ READ 1  ├ S3:长度 1  └ S4:条数 1",
 		"RETIRED 待裁决 2 条  a.go, b.go",
 		"F! 截断 1 条  a.go",
 		"S? 推断 2 条  b.go",

@@ -38,6 +38,10 @@ import (
 // （网络文件系统、被别的进程持有的锁）不该让用户的提交永远等下去。
 const gitTimeout = 30 * time.Second
 
+// gitlinkMode 是 submodule 在 ls-tree 里的 mode。它是**唯一**的定义处：
+// `Files` 用它跳过 gitlink（内容不在本仓库），`Submodules` 用它挑出它们（M5 的 G2）。
+const gitlinkMode = "160000"
+
 // Repo 是一个 git 数据源。
 //
 // 它本身**不持有任何缓存**：每次调用都去问 git。缓存是 §3.2 自建 stat 缓存的
@@ -118,6 +122,41 @@ func (r *Repo) Identify(ctx context.Context) (string, error) {
 	return id, nil
 }
 
+// Submodules 返回 rev 上的 submodule（gitlink）路径，按路径排序。
+//
+// 它是 **Source 的可选能力**（不是接口方法）：只有 git 有 gitlink 这个概念，
+// 把它加进 `Source` 会逼着 dir/svn 各实现一个恒空的方法、还要动契约套件。
+// 调用方用类型断言探测（`cmd` 侧见 snapshot 的 submodules 字段）。
+//
+// M5 的 G2：真机验收发现 RepoA 的两个真实依赖（GRDB.swift / Factory）是 submodule，
+// 它们**不进覆盖集合**（内容不在本仓库，`Read` 必定失败），于是读索引的 agent
+// 完全不知道这两个依赖存在。这里只把"有哪些"暴露出来，让 status 报得出来；
+// 让它们成为一等公民（生成条目 + R 可指向）是 M6 的事。
+func (r *Repo) Submodules(ctx context.Context, rev string) ([]string, error) {
+	// 与 Files 同一条纪律：`source.Current` 是空串哨兵，直接喂给 git 会得到
+	// `fatal: Not a valid object name`——M5 实现这条时第一次跑测试就是这么红的。
+	if rev == source.Current {
+		rev = "HEAD"
+	}
+	out, _, err := execGit(ctx, r.root, "ls-tree", "-r", "-z", rev)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, line := range splitNUL(out) {
+		meta, path, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		// 形如 `<mode> <type> <sha>`；只认 gitlink（mode 160000）。
+		if fields := strings.Fields(meta); len(fields) == 3 && fields[0] == gitlinkMode {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
 // Files 枚举 rev 上的全部被跟踪文件（含体积与 blob sha1）。
 //
 // 它**不做**白名单/体积/二进制过滤：那些是 §9.1 的覆盖集合规则，属于上层。
@@ -159,7 +198,7 @@ func (r *Repo) Files(ctx context.Context, rev string) ([]source.FileMeta, error)
 		//   2. 更根本的是内容根本不在本仓库里，Read 必定失败——
 		//      契约要求「Files 返回的每个路径都能 Read」。
 		// `ls-tree -r` 也不递归进 submodule，所以里面的文件本就不在覆盖集合里。
-		if mode == "160000" {
+		if mode == gitlinkMode {
 			continue
 		}
 

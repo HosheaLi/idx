@@ -8,7 +8,7 @@
 外加一个 MCP 服务端 `idx-mcp`。**三种数据源全部可用**：git、svn、dir（无版本控制）。
 生成层已落地：条目从"骨架"变成带 `F`/`R`/`A`/`S` 的**真条目**，模型层（OpenAI 兼容）
 + 内容寻址缓存 + 三条机械闸门 + 变更五分类 + 固定预算重写全部可用。
-状态输出同时提供文本（**第 1 行是裁决**，其后六行恒打印）与 `--json`（`{success,data,error,meta}`）。
+状态输出同时提供文本（**第 1 行是裁决**，其后七行恒打印：`STALE`/`MISSING`/`ORPHAN`/`UNVERIFIABLE`/`GATE`/`FAILED`/`EXCLUDED`）与 `--json`（`{success,data,error,meta}`）。
 实测 6,804 文件：git 的完整 `status` 中位数 **101.7ms**（门槛 150ms）；
 无 VCS 目录的 `status` 冷 **285.1ms** / 热 **77.6ms**（门槛 500 / 300ms）。
 **所有数字与门槛的唯一来源是 [docs/METRICS.md](docs/METRICS.md)**（含日期、机器、复现命令）——
@@ -46,7 +46,7 @@ AI agent 每进一个项目都要靠搜索和重读代码建立全局认知—�
 
 | 命令 | 层 | 说明 |
 |---|---|---|
-| `idx status [--json] [--why] [--excluded] [--worktree]` | 确定性 | **第 1 行是裁决**（`CLEAN`/`STALE`，与 `idx read` 头行同一套词），其后六行漂移报告（`--json` 给机器读）；`--why` 出闸门丢弃/退役/`F!`/`S?` 明细 |
+| `idx status [--json] [--why] [--excluded] [--worktree]` | 确定性 | **第 1 行是裁决**（`CLEAN`/`STALE`，与 `idx read` 头行同一套词），其后七行漂移报告（`--json` 给机器读；`GATE` 只报闸门级丢弃并列出真实原因名，`FAILED` 单报整文件失败）；`--why` 出丢弃/退役/`F!`/`S?` 明细 |
 | `idx read <path>...` | 确定性 | **新鲜度先于内容**：第一行恒为 `CLEAN`/`STALE`/`UNVERIFIABLE`/`OVERDUE` |
 | `idx verify [--quiet]` | 确定性 | 门禁语义：**只用覆盖谓词**（提交↔提交），有漂移 exit 1 |
 | `idx verify --deep` | 确定性 | 逐条检查不变量：只机械断言 `I1`/`I2`/`I3`，其余六条恒报 `UNVERIFIABLE` |
