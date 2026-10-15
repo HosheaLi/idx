@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"fe8b57b9cbb4ce71b6ca8fad682f39eeea027392","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"38ffb248a02eaf14480492342235b46fcb7d3fc5","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -15,7 +15,7 @@
 
 ## PRD.md 92151476a124
 
-## README.md 99c84b155493
+## README.md 59ad3d9b5b10
 
 ## TESTING.md 5df0b0b7fb2b
 
@@ -23,7 +23,7 @@
 
 ## cmd/idx/main.go 0ce474623546
 
-## docs/DOC-POLICY.md 417186ba04e8
+## docs/DOC-POLICY.md 4b63358735ac
 
 ## docs/METRICS.md 71126ac0588f
 
@@ -187,9 +187,9 @@
 
 ## internal/coverage/toml_test.go 908212d5b063
 
-## internal/doccheck/doc.go 3aa3a77d857a
+## internal/doccheck/doc.go 38825e5970c1
 
-## internal/doccheck/doccheck_test.go abb135342a7c
+## internal/doccheck/doccheck_test.go 8728f2e346c1
 
 ## internal/drift/classify_test.go 01a8287c471d
 
