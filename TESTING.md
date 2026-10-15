@@ -276,6 +276,8 @@ M2 起才有模型调用（`entry` 与 `modelfile` 的切片在 M2 开工时另�
 > | ④ dir **热 ≤300ms / 冷 ≤500ms** | 6,804 文件真实形态**无 VCS** 目录：冷 **234.9ms**（无 stat 缓存，全量 sha256）/ 热 **65.6ms**（5 样本 62.9–66.4ms）。复跑：`IDX_PERF=1 go test ./internal/cmd/ -run TestDirStatus` |
 >
 > **M1.5 有意不做**：内容层（二进制 / 非 UTF-8 与 `<!-- idx-excluded -->` 块）——§9.1.2 的分工表把它归给 `idx sync`（M2）；
+> **M2 起改走闸门记录**（`BINARY` / `NONUTF8` 进 `rejected.tsv`，经 `status --why` 可见），
+> **那个块本身至今没有实现**——见 [ARCHITECTURE §9.1.2](ARCHITECTURE.md) 与 [PRD T12](PRD.md)；
 > `idx init`（G5）与 `idx cache gc|stat`（G3）不在判据里，规格也仍未定义；
 > `build --rev` 的语义是 **G2**（M2）——M1.5 显式拒绝该 flag 而不是静默忽略。
 
