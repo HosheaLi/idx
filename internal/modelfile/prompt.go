@@ -75,7 +75,7 @@ const promptWidthSpec = `【长度怎么算】上面说的上限指的是**显�
 计数口径：只数**汉字**与**拉丁字母/数字**，空格与标点不计。
 - TelemetryPipelineService.swift（54 字：汉字 25 个、拉丁字符 29 个）：
   负责采集端 WatchSession 数据通道管理、批量落盘与失败重试的协调服务（TelemetryPipeline）。
-- TelemetrySnapshotTelemetrySnapshotProvider.swift（51 字：汉字 35 个、拉丁字符 16 个）：
+- TelemetrySnapshotProvider.swift（51 字：汉字 35 个、拉丁字符 16 个）：
   从本地 CacheStore 加载当日统计，计算跨天边界并生成 Widget 时间线，读取失败时回退到上一次的快照。`
 
 // prompt 拼出一次调用的完整 user 消息。
