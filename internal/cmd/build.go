@@ -115,9 +115,9 @@ func runBuild(args []string, stdout, stderr io.Writer) int {
 		mode = "骨架条目（无模型）"
 	}
 	fmt.Fprintf(stdout,
-		"已建立索引（%s）：%d 个条目 | src_id %s | cov %s | 覆盖集合 %d 个文件 | 排除 %d 个 | 丢弃 %d | 模型调用 %d（缓存命中 %d）\n",
+		"已建立索引（%s）：%d 个条目 | src_id %s | cov %s | 覆盖集合 %d 个文件 | 排除 %d 个 | 丢弃 %d | %s\n",
 		mode, res.stats.added, res.srcID, p.rules.Fingerprint(), res.covered, res.excluded,
-		len(res.vetoes), res.calls, res.hits)
+		len(res.vetoes), modelStatsText(res.mstats))
 	return exitOK
 }
 
@@ -155,8 +155,7 @@ func (p *project) buildOnce(ctx context.Context, ms *modelState, opts syncOpts) 
 		stats:    stats,
 		vetoes:   b.vet,
 		retired:  b.tomb,
-		calls:    b.calls,
-		hits:     b.hits,
+		mstats:   b.modelStats(),
 	}
 	if len(failures) > 0 {
 		res.failures = failures

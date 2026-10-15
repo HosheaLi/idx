@@ -48,7 +48,34 @@ type Generator struct {
 	client *OpenAI
 	cache  *Cache
 	model  string
+
+	// stats 是**本次运行**的消耗账（M5 的 P1/P7）。
+	//
+	// 它放在这里而不是调用方，是因为 Generate 是"每一次真实模型调用"的**唯一出口**：
+	// 2026-10-15 的真机验收里，重写走的是另一条路径（genRewriter 直接调本函数），
+	// 而计数器长在调用方的一个方法里 → provider 计费 787 次、idx 自报 392 次。
+	// 计数一旦有第二个出口就会漏，所以它必须与 HTTP 请求同生共死。
+	//
+	// 串行假设见上面的 D32（无锁：并发调用本来就不被支持）。
+	stats Stats
 }
+
+// Stats 是一次运行的模型消耗账。
+//
+// **语义边界**（对账用，别望文生义）：
+//   - `Calls` 是**发出去的请求数**，含失败的那些——provider 按请求计费，
+//     失败的重试/错误响应同样占额度，少算它们就会重演 P1 那种"账单两倍"。
+//   - `Hits` 是内容寻址缓存命中数：**零请求、零 token**，所以不计入 Calls 也不计 token。
+//   - token 只在成功响应里有值；失败请求记 0（拿不到 usage）。
+type Stats struct {
+	Calls        int `json:"calls"`
+	Hits         int `json:"hits"`
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
+}
+
+// Stats 返回当前累计（值拷贝，调用方改不动内部状态）。
+func (g *Generator) Stats() Stats { return g.stats }
 
 // NewGenerator 构造生成器：一个模型客户端 + 一份内容寻址缓存。
 //
@@ -95,9 +122,13 @@ func (g *Generator) Generate(ctx context.Context, in GenInput) (Response, error)
 	if text, ok := g.cache.Get(key); ok {
 		// 命中即复用，不重新推理（§5.4）。Usage 是零值：这一次真的没花 token，
 		// 报成有用量会把成本核算搞错（§6 的成本数字就是这么来的）。
+		g.stats.Hits++
 		return Response{Text: text}, nil
 	}
 
+	// 计数**在发请求之前**：provider 按请求计费，失败的那次同样占额度。
+	// 放在成功后计数会让"配置写错导致全量失败"这种最该被看见的情形报 0 次调用。
+	g.stats.Calls++
 	resp, err := g.client.Complete(ctx, Request{
 		Prompt:    prompt(in),
 		MaxTokens: maxOutputTokens,
@@ -106,6 +137,8 @@ func (g *Generator) Generate(ctx context.Context, in GenInput) (Response, error)
 	if err != nil {
 		return Response{}, err
 	}
+	g.stats.InputTokens += resp.Usage.Input
+	g.stats.OutputTokens += resp.Usage.Output
 
 	// 值里带齐全部分量（G12 收口，D33）：文件名是哈希，只有这些字段能让这条缓存
 	// 在被翻出来时自证"我是为哪个文件、哪套 prompt、哪个模型、第几轮算的"。

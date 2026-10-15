@@ -412,3 +412,48 @@ func TestNewGenerator_用默认缓存目录(t *testing.T) {
 		t.Fatalf("默认缓存目录应当落在 $HOME/.cache/idx: %v", err)
 	}
 }
+
+// TestStats_失败也要计数且不收token 钉住 M5 P1/P7 的**语义边界**。
+//
+// 真机验收的教训：provider 按"发出去的请求"计费。如果只在成功返回后计数，
+// 那么"配置写错导致全量失败"这种最该被看见的情形会报 0 次调用——用户以为没花钱。
+// 反过来 token 只能来自成功响应（失败拿不到 usage），所以两条必须分开记。
+func TestStats_失败也要计数且不收token(t *testing.T) {
+	s := newStub(t, func(w http.ResponseWriter, r *http.Request, n int) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"message":"boom"}}`))
+	})
+	g := newTestGenerator(t, s, func(c *Config) { c.Retries = 0 })
+
+	if _, err := g.Generate(context.Background(), GenInput{Path: "a.go", Content: []byte("package a\n")}); err == nil {
+		t.Fatal("500 应当上抛")
+	}
+	st := g.Stats()
+	if st.Calls != 1 || st.Hits != 0 {
+		t.Errorf("失败的请求也要计入 Calls：得到 calls=%d hits=%d", st.Calls, st.Hits)
+	}
+	if st.InputTokens != 0 || st.OutputTokens != 0 {
+		t.Errorf("失败响应没有 usage，token 必须为 0：得到 in=%d out=%d", st.InputTokens, st.OutputTokens)
+	}
+
+	// 成功一次：1 次调用 + 服务端报的 usage；再同一份内容重算：命中 +1、调用不变。
+	s2 := newStub(t, func(w http.ResponseWriter, r *http.Request, n int) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"F: 甲\nS: NONE\n"}}],"usage":{"prompt_tokens":120,"completion_tokens":8}}`))
+	})
+	g2 := newTestGenerator(t, s2, nil)
+	in := GenInput{Path: "a.go", Content: []byte("package a\n")}
+	if _, err := g2.Generate(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g2.Generate(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	st2 := g2.Stats()
+	if st2.Calls != 1 || st2.Hits != 1 {
+		t.Errorf("第二次必须命中缓存：得到 calls=%d hits=%d", st2.Calls, st2.Hits)
+	}
+	if st2.InputTokens != 120 || st2.OutputTokens != 8 {
+		t.Errorf("token 只记成功那一次：得到 in=%d out=%d", st2.InputTokens, st2.OutputTokens)
+	}
+}

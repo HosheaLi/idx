@@ -96,8 +96,26 @@ type bodyBuilder struct {
 	vet  []indexfile.Rejected
 	tomb []indexfile.Retired
 
-	calls int // 真实模型调用次数（缓存命中不算）
-	hits  int // 缓存命中次数
+	// hitsDegraded 只在**降级路径**（无模型，D36）里计数：那条路直接用缓存、
+	// 不经过 modelfile.Generator（ms.gen == nil），所以账不能只记在 Generator 里。
+	//
+	// 真模型路径的账在 Generator 内部（它是"每一次真实请求"的唯一出口）——
+	// M5 的 P1：计数长在调用方的方法里，重写那条路就绕开了它，provider 计费 787
+	// 而 idx 自报 392。**账目必须与 HTTP 请求同生共死。**
+	hitsDegraded int
+}
+
+// modelStats 汇总本次运行的模型消耗账（M5 的 P1/P7）。
+//
+// 两个来源相加：真模型路径在 Generator（每次请求的唯一出口），降级路径的命中
+// 只能在这里数。**没有第三个来源**——这就是 P1 的修法要点。
+func (b *bodyBuilder) modelStats() modelfile.Stats {
+	var s modelfile.Stats
+	if b.ms.gen != nil {
+		s = b.ms.gen.Stats()
+	}
+	s.Hits += b.hitsDegraded
+	return s
 }
 
 // build 造一条条目。返回 errFileGenFailed 表示**整文件失败**（调用方不写标记）。
@@ -232,7 +250,6 @@ func (b *bodyBuilder) rewriteSource(in buildInput) string {
 func (b *bodyBuilder) draft(
 	ctx context.Context, in buildInput, src []byte, failures []string, retiredText []string,
 ) (entry.Draft, error) {
-	b.calls++
 	resp, err := b.ms.gen.Generate(ctx, modelfile.GenInput{
 		Path:        in.path,
 		Content:     src,
@@ -281,7 +298,7 @@ func (b *bodyBuilder) cacheText(in buildInput, src []byte) (string, bool) {
 	sum := sha256.Sum256(src)
 	key := modelfile.Key(hex.EncodeToString(sum[:]), modelfile.PromptVersion, b.ms.cfg.Name, 1)
 	if text, ok := b.ms.cache.Get(key); ok {
-		b.hits++
+		b.hitsDegraded++
 		return text, true
 	}
 	return "", false

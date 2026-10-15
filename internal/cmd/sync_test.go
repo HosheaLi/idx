@@ -623,3 +623,53 @@ func TestSync_无INDEX时提示先build(t *testing.T) {
 		t.Errorf("错误信息应当提示 idx build，实际:\n%s", errs)
 	}
 }
+
+// ── M5 · P1/P7：模型消耗账必须与"发出去的请求"同生共死 ──────────────
+
+// TestModelStats_重写也要计数 是 P1 的判据（真机验收发现：provider 计费 787 次请求，
+// idx 自报 392 次——重写走 genRewriter→Generator，而计数器长在 bodyBuilder.draft 里）。
+//
+// 断言四件事：
+//  1. 夹具自身收到 6 次请求（3 文件 × 首轮 + 重写轮）——先证明重写真的发生了；
+//  2. 汇总里的"模型调用"必须是 6，不是 3；
+//  3. token 账目按请求累加（假服务每次回 1+1）；
+//  4. 重跑全量：0 次调用、**命中 6 次**（旧实现在这条路上报 0 命中）。
+func TestModelStats_重写也要计数(t *testing.T) {
+	f := newFixture(t)
+	// 首轮回一个违反 G3（顿号 ≥2）的 F → 触发带失败反馈的重写；重写轮守规矩。
+	fake := newFakeModel(t, func(path, prompt string, call int) string {
+		if call%2 == 1 {
+			return "F: 甲、乙、丙三件事\nS: NONE\n"
+		}
+		return "F: 负责 " + path + " 的入口逻辑\nS: NONE\n"
+	})
+	withModelConfig(t, fake.srv.URL, t.TempDir())
+	writeGoWorkspace(f)
+	f.commit("init")
+
+	code, out, errs := f.run("build")
+	if code != exitOK {
+		t.Fatalf("build exit = %d\nstdout=%s\nstderr=%s", code, out, errs)
+	}
+	if got := fake.callCount(); got != 6 {
+		t.Fatalf("夹具前提不成立：3 个文件各被重写一次应当是 6 次请求，实际 %d 次", got)
+	}
+	if !strings.Contains(out, "模型调用 6（缓存命中 0）") {
+		t.Errorf("P1：重写也是真调用，必须计入汇总。实际输出：\n%s", out)
+	}
+	if !strings.Contains(out, "tokens 输入 6 / 输出 6") {
+		t.Errorf("P7：token 用量必须按请求累加（假服务每次 1+1）。实际输出：\n%s", out)
+	}
+
+	// 重跑全量：两次尝试都该命中缓存 → 0 调用、6 命中（旧实现在真模型路径上从不计命中）。
+	code, out, errs = f.run("sync", "--all")
+	if code != exitOK {
+		t.Fatalf("sync --all exit = %d\nstdout=%s\nstderr=%s", code, out, errs)
+	}
+	if !strings.Contains(out, "模型调用 0（缓存命中 6）") {
+		t.Errorf("P1/P7：全命中时应当报 0 调用 / 6 命中，实际：\n%s", out)
+	}
+	if !strings.Contains(out, "tokens 输入 0 / 输出 0") {
+		t.Errorf("P7：缓存命中不花 token，账目必须是 0：\n%s", out)
+	}
+}

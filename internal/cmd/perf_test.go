@@ -24,6 +24,10 @@ func TestDirStatusPerformance(t *testing.T) {
 	if os.Getenv("IDX_PERF") == "" {
 		t.Skip("设 IDX_PERF=1 才跑（生成约 6.8k 文件的无 VCS 目录）")
 	}
+	// **必须钉住本机配置目录**（同 cli_test.go 的 newFixture / M5 的 T1）：
+	// 不钉就会读开发者真实的 `~/.config/idx/config.toml`——配了模型的人跑 `make perf`
+	// 会对 6,804 个文件**真发几千次请求**（又慢又花钱）。性能夹具要的是骨架路径。
+	t.Setenv("IDX_CONFIG_DIR", t.TempDir())
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

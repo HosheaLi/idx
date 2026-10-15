@@ -223,8 +223,9 @@ type indexResult struct {
 	stats    syncStats
 	vetoes   []indexfile.Rejected
 	retired  []indexfile.Retired
-	calls    int
-	hits     int
+	// mstats 是模型消耗账（M5 的 P1/P7）：调用数 / 缓存命中 / 输入输出 token。
+	// 字段名不叫 stats——上面那个 syncStats 已经占了那个名字（条目计数）。
+	mstats modelfile.Stats
 
 	// failures 是整文件生成失败的文件（D28 的 F 类）。非空 ⇒ 一个字节都不写。
 	failures []string
@@ -266,8 +267,7 @@ func (p *project) syncOnce(ctx context.Context, ms *modelState, opts syncOpts) (
 		stats:    stats,
 		vetoes:   builder.vet,
 		retired:  builder.tomb,
-		calls:    builder.calls,
-		hits:     builder.hits,
+		mstats:   builder.modelStats(),
 	}
 	if len(failures) > 0 {
 		// 有文件生成失败 → 部分成功的索引不可断言（§4.1 规则 3 的反面），**一个字节都不写**。
@@ -636,6 +636,16 @@ func (p *project) appendStateFiles(res *indexResult) error {
 	return nil
 }
 
+// modelStatsText 渲染模型消耗账（build 与 sync 共用一份文案）。
+//
+// 两个命令各写一遍必然漂移——与 J2「数字与文本模式来自同一套计数函数」是同一条理由。
+// **语义**（M5 的 P1/P7）：`模型调用` 是发出去的请求数（含失败），provider 按它计费；
+// `token` 只在成功响应里有值。引用成本时先说清按请求还是按文件——真机实测两者差 2 倍。
+func modelStatsText(s modelfile.Stats) string {
+	return fmt.Sprintf("模型调用 %d（缓存命中 %d）| tokens 输入 %d / 输出 %d",
+		s.Calls, s.Hits, s.InputTokens, s.OutputTokens)
+}
+
 // writeIndexReport 打出一行摘要。
 func writeIndexReport(w io.Writer, ms *modelState, res *indexResult) {
 	mode := "增量"
@@ -643,10 +653,10 @@ func writeIndexReport(w io.Writer, ms *modelState, res *indexResult) {
 		mode = "降级（无模型）"
 	}
 	fmt.Fprintf(w,
-		"已更新索引（%s）：覆盖 %d 个文件 | src_id %s | 更新 %d 新增 %d 删除 %d 未变 %d 级联 %d | 丢弃 %d 退役 %d | 模型调用 %d（缓存命中 %d）| 排除 %d\n",
+		"已更新索引（%s）：覆盖 %d 个文件 | src_id %s | 更新 %d 新增 %d 删除 %d 未变 %d 级联 %d | 丢弃 %d 退役 %d | %s | 排除 %d\n",
 		mode, res.covered, res.srcID, res.stats.updated, res.stats.added, res.stats.removed,
 		res.stats.kept, res.stats.cascade, len(res.vetoes), len(res.retired),
-		res.calls, res.hits, res.excluded)
+		modelStatsText(res.mstats), res.excluded)
 }
 
 // targetID 求值"这次要索引到哪个状态"（D30）。

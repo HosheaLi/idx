@@ -31,6 +31,10 @@ const (
 // 所以这个夹具是确定性的、零成本的。
 func newIndexedRepo(t *testing.T) string {
 	t.Helper()
+	// **必须钉住本机配置目录**（M5 的 T1）：下面要走一次真实的 `idx build`，
+	// 不钉就会读开发者真实的 `~/.config/idx/config.toml`——配了模型的人跑
+	// `go test ./...` 会在这里真发请求，然后按 exit 3 全红（2026-10-15 踩到）。
+	t.Setenv("IDX_CONFIG_DIR", t.TempDir())
 	root := evalSymlinks(t, t.TempDir())
 	git(t, "", "init", "-q", "-b", "main", root)
 	// 与实现所需的值**相反**：夹具不许替实现兜底（TESTING §4.1）。
