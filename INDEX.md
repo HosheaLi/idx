@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"16531a17acc2284c32ce6360ca636a2a365cd2d5","cov":"34f7682fd3bc"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"101b92e61d4c5a3fd2e1fa156c767d6733796ed2","cov":"34f7682fd3bc"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -20,6 +20,8 @@
 ## cmd/idx-mcp/main.go e4bdf065a165
 
 ## cmd/idx/main.go 0ce474623546
+
+## docs/DOC-MAP.md 24b544c64036
 
 ## docs/adr/0002-工作区谓词与-racy-git.md a6a1e3887097
 
