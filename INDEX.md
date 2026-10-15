@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"5aec33a009ebd2f2d68a10a84c9bf0b7d968ac1b","cov":"34f7682fd3bc"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"abc1234def5678901234567890abcdef12345678","cov":"34f7682fd3bc"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -13,7 +13,7 @@
 
 ## PRD.md 591090a9b4ea
 
-## README.md f3afb9a051fc
+## README.md 0b98970a050d
 
 ## TESTING.md 7eeb05a427d2
 
