@@ -1,11 +1,11 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"3c4070318493ef2a9bd7982212abab2e003d8967","cov":"34f7682fd3bc"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"5aec33a009ebd2f2d68a10a84c9bf0b7d968ac1b","cov":"34f7682fd3bc"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
-## .github/workflows/ci.yml 42ca244bf17e
+## .github/workflows/ci.yml 73d8b5a2fc5a
 
 ## ARCHITECTURE.md 9037384fc2df
 
