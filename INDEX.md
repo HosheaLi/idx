@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"14c45d8fa6770ff1e8bb6761173afd0b6a5e54d1","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"8b98700cb66c818b81b6261c37e88cdf79247042","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -65,7 +65,7 @@
 
 ## docs/research/06-字段更新与正确性.md 5d4bc2b56b8f
 
-## docs/research/07-M0基准测试结果.md 2ea02d890511
+## docs/research/07-M0基准测试结果.md f56b9ab3b12f
 
 ## docs/research/08-真实工程实测.md 4cf4fb747173
 
@@ -75,9 +75,9 @@
 
 ## docs/research/proto/analyze2.py 1df8f9fa930c
 
-## docs/research/proto/bench.py f1422ff88b02
+## docs/research/proto/bench.py 2d3a17992840
 
-## docs/research/proto/bench_cloud.py 959cf89160ca
+## docs/research/proto/bench_cloud.py aadc90cbaccb
 
 ## docs/research/proto/bench_p01.py 0437c8d1b9b6
 
@@ -119,7 +119,7 @@
 
 ## docs/research/proto/results.json 97868e12b06b
 
-## docs/research/proto/verify_fix.py 3e0ecb37f702
+## docs/research/proto/verify_fix.py be4e33329f49
 
 ## internal/cmd/build.go da9faaa4c526
 
@@ -321,9 +321,9 @@
 
 ## internal/modelfile/modelfile.go 0c6b176da483
 
-## internal/modelfile/prompt.go 863fc4d350bc
+## internal/modelfile/prompt.go 73145dd8341a
 
-## internal/modelfile/prompt_test.go abae8ad23eaa
+## internal/modelfile/prompt_test.go dafb1e44b67d
 
 ## internal/source/dirsrc/contract_test.go c129d18de18f
 
