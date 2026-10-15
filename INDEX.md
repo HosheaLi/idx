@@ -1,19 +1,19 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"d3f035cf3472775fd2bf44f1778493c7a70c92bd","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"30efb69f5be09415b4089ad8dcb187fb88481b33","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
 ## .github/workflows/ci.yml dd7e1d210c12
 
-## ARCHITECTURE.md 8b6b75279251
+## ARCHITECTURE.md 4c980bd0d872
 
 ## CONTEXT.md 6245682443bf
 
-## PRD.md efad509c3dc8
+## PRD.md a469217eadbd
 
-## README.md 9e0b9e4dad33
+## README.md 555ad3145e3c
 
 ## TESTING.md 3fb370699a23
 
@@ -23,7 +23,7 @@
 
 ## docs/DOC-MAP.md 4e3cb984fa7e
 
-## docs/METRICS.md 64c6eb8e8545
+## docs/METRICS.md 471bfbb641e4
 
 ## docs/adr/0002-工作区谓词与-racy-git.md 37e10b24cd9f
 
@@ -31,7 +31,7 @@
 
 ## docs/adr/README.md 64c9f75c50fe
 
-## docs/plan/M2-接口冻结.md e0575d7b30a2
+## docs/plan/M2-接口冻结.md f5046cb82978
 
 ## docs/plan/M2-端到端演练.py d93b8840f6c4
 
@@ -41,7 +41,7 @@
 
 ## docs/plan/M4-MCP.md a65af97ac333
 
-## docs/plan/M5-真机验收修复.md 73e7b24d1a9f
+## docs/plan/M5-真机验收修复.md 43b8a800cd91
 
 ## docs/plan/archive/M1-phase1-接口冻结.md 96a022c8265b
 
@@ -129,7 +129,7 @@
 
 ## internal/cmd/cli.go c2c5c2df47f6
 
-## internal/cmd/cli_test.go 8270565a57aa
+## internal/cmd/cli_test.go 0e850d23020e
 
 ## internal/cmd/config.go 9f07f6e6fb41
 
@@ -141,13 +141,13 @@
 
 ## internal/cmd/json.go 1cc4c9099ad6
 
-## internal/cmd/json_test.go 5e5e0f22a98b
+## internal/cmd/json_test.go dcc125ab016c
 
 ## internal/cmd/perf_test.go 0f3456509cdc
 
 ## internal/cmd/project.go a3bc71b8c150
 
-## internal/cmd/read.go 80ed94a53539
+## internal/cmd/read.go 6b28188642fe
 
 ## internal/cmd/relation.go cf6a0b9c9db4
 
@@ -157,9 +157,9 @@
 
 ## internal/cmd/repos_test.go 1848653ef436
 
-## internal/cmd/status.go 0c6b868deaea
+## internal/cmd/status.go b4490c24d275
 
-## internal/cmd/status_state_test.go aca19cf7537d
+## internal/cmd/status_state_test.go 28414a960fe5
 
 ## internal/cmd/svn_test.go e18b03296be2
 
