@@ -155,14 +155,14 @@ IDX_PERF=1 go test ./internal/cmd/ -run TestDirStatus -v           # dir：无 V
 
 ## 5. 本仓库自身的实测（dogfood，便于对照）
 
-测得于 **2026-10-15**（维护整合前的 HEAD；提交号会随历史重写作废，故只记日期与规模）：
+测得于 **2026-10-15**（维护整合与历史重写之后；提交号会随重写作废，故只记日期与规模）：
 
 | 指标 | 值 |
 |---|---|
-| 覆盖集合 | **172 个文件**（排除 2：`.idx.toml`、`INDEX.md`；后缀非白名单 8） |
-| `INDEX.md` 条目 | **172 条**（骨架条目——本机未配置模型） |
+| 覆盖集合 | **180 个文件**（排除 2：`.idx.toml`、`INDEX.md`；后缀非白名单 8） |
+| `INDEX.md` 条目 | **180 条**（骨架条目——本机未配置模型） |
 | `idx verify` / `idx status` | exit 0 / CLEAN |
-| `idx verify --deep` | exit 2（`PASS 1 / FAIL 0 / UNVERIFIABLE 8`：骨架条目无 `A` 段 → I1 判不了） |
+| `idx verify --deep` | `PASS 1 / FAIL 0 / UNVERIFIABLE 8`，exit 0（骨架条目无 `A` 段 → I1 判不了；无 FAIL 故不红） |
 
 复现：`go build -o /tmp/idx ./cmd/idx && /tmp/idx status --json`
 

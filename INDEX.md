@@ -1,55 +1,57 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"95124a7de46c30b691a4c0865e671ce96a46b08a","cov":"bb49fb7394d2"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"93eba127b3aa717e33c08b202b815d83cc84a91b","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
 ## .github/workflows/ci.yml dd7e1d210c12
 
-## ARCHITECTURE.md 4c980bd0d872
+## ARCHITECTURE.md 1954275f023a
 
-## CONTEXT.md 6245682443bf
+## CHANGELOG.md 5b09d1b6d0db
 
-## PRD.md 3c9fa36b8c84
+## CONTEXT.md 5a3b6e1dff2b
 
-## README.md 90f91fc58d2a
+## PRD.md 92151476a124
 
-## TESTING.md 3fb370699a23
+## README.md 99c84b155493
+
+## TESTING.md 5df0b0b7fb2b
 
 ## cmd/idx-mcp/main.go e4bdf065a165
 
 ## cmd/idx/main.go 0ce474623546
 
-## docs/DOC-MAP.md 4e3cb984fa7e
+## docs/DOC-POLICY.md 417186ba04e8
 
-## docs/METRICS.md 471bfbb641e4
+## docs/METRICS.md 84846471cd01
 
 ## docs/adr/0002-工作区谓词与-racy-git.md 37e10b24cd9f
 
-## docs/adr/0003-VCS-无关化.md 7c07dacb9a5d
+## docs/adr/0003-VCS-无关化.md 204e8b2f7905
 
 ## docs/adr/README.md 64c9f75c50fe
 
-## docs/plan/M2-接口冻结.md f5046cb82978
+## docs/plan/M2-接口冻结.md 74c086160249
 
 ## docs/plan/M2-端到端演练.py d93b8840f6c4
 
 ## docs/plan/M2.5-端到端演练.py d733a4046c32
 
-## docs/plan/M3-svn.md 2e5f325ca6d0
+## docs/plan/M3-svn.md a0be5d2b05de
 
-## docs/plan/M4-MCP.md a65af97ac333
+## docs/plan/M4-MCP.md 12c19757aabc
 
-## docs/plan/M5-真机验收修复.md 43b8a800cd91
+## docs/plan/M5-真机验收修复.md 5be3d960f2df
 
-## docs/plan/archive/M1-phase1-接口冻结.md 96a022c8265b
+## docs/plan/archive/M1-phase1-接口冻结.md d70c8a760a2d
 
-## docs/plan/archive/M1.5-接口冻结.md b3adb1877017
+## docs/plan/archive/M1.5-接口冻结.md 10719d7a1a67
 
 ## docs/plan/archive/README.md 8f4388244c78
 
-## docs/research/00-调研总结.md 479a4ddff819
+## docs/research/00-调研总结.md dd82a1808c8f
 
 ## docs/research/01-aoci项目调研.md 82a174c404b4
 
@@ -57,67 +59,67 @@
 
 ## docs/research/03-自主索引服务设计.md 92edc8bcc52f
 
-## docs/research/04-实验记录.md 470310918819
+## docs/research/04-实验记录.md 35ad646320d6
 
-## docs/research/05-实施方式.md fedcd09c946b
+## docs/research/05-实施方式.md 33c78e3d7284
 
-## docs/research/06-字段更新与正确性.md 7707f893ca35
+## docs/research/06-字段更新与正确性.md aec34c6e240d
 
-## docs/research/07-M0基准测试结果.md 7e78d015d420
+## docs/research/07-M0基准测试结果.md 2b8c824c9590
 
-## docs/research/08-真实工程实测.md 1819d9d5c7fc
+## docs/research/08-真实工程实测.md 31da4bc4f375
 
-## docs/research/README.md 9d4c9f23421c
+## docs/research/README.md 27fa81cd57a0
 
 ## docs/research/proto/analyze.py f6165fc43204
 
-## docs/research/proto/analyze2.py c9e7ed7536c5
+## docs/research/proto/analyze2.py 1df8f9fa930c
 
-## docs/research/proto/bench.py 6ff7a80a5657
+## docs/research/proto/bench.py b8922e2136b3
 
-## docs/research/proto/bench_cloud.py 195aedfd139c
+## docs/research/proto/bench_cloud.py 18e8fbfdae8b
 
-## docs/research/proto/bench_p01.py b57378153ac7
+## docs/research/proto/bench_p01.py 22ee0eeba974
 
 ## docs/research/proto/churn.py dd3bf899631e
 
-## docs/research/proto/cloud_results.json a8254824dd36
+## docs/research/proto/cloud_results.json 90528c3cc804
 
-## docs/research/proto/determinism.py 131e71e2a424
+## docs/research/proto/determinism.py 2a0a3da35b24
 
 ## docs/research/proto/dirsrc.py 88788b70d2d5
 
-## docs/research/proto/dirsrc_results.json b6b950a062e7
+## docs/research/proto/dirsrc_results.json 6e17a25dfade
 
-## docs/research/proto/flen_results.json 391a1f2984ed
+## docs/research/proto/flen_results.json 75245d84efb4
 
-## docs/research/proto/flen_sweep.py 7af90556c9af
+## docs/research/proto/flen_sweep.py 16b6c2d68b79
 
 ## docs/research/proto/idx.py 0542b58b8448
 
-## docs/research/proto/keepfix.json 971dd76202f1
+## docs/research/proto/keepfix.json fb03cd82c757
 
-## docs/research/proto/keepfix.py 274655d87307
+## docs/research/proto/keepfix.py 457c6932ec76
 
-## docs/research/proto/keepfix2.json 59798ad79566
+## docs/research/proto/keepfix2.json 505d871b3aed
 
 ## docs/research/proto/keepfix2.py cc67bd2bde12
 
 ## docs/research/proto/loop_sim.py d61a91f59c6b
 
-## docs/research/proto/p01_results.json 4b662ec2b893
+## docs/research/proto/p01_results.json 83c0eca83fe8
 
-## docs/research/proto/real_results.json 75948252dc1b
+## docs/research/proto/real_results.json 67dc8428d013
 
 ## docs/research/proto/real_scan.py 6fe62f795d3d
 
-## docs/research/proto/replay.py f357e923c5d8
+## docs/research/proto/replay.py 180a3ca6337e
 
-## docs/research/proto/replay_p01.py 711d059edbba
+## docs/research/proto/replay_p01.py 79e83f0b1318
 
-## docs/research/proto/results.json 4533f5da9248
+## docs/research/proto/results.json 6fca39c4ffb6
 
-## docs/research/proto/verify_fix.py e5a4df5ddb44
+## docs/research/proto/verify_fix.py 0840a947b055
 
 ## internal/cmd/build.go da9faaa4c526
 
@@ -127,9 +129,9 @@
 
 ## internal/cmd/cache_test.go 39271ea43e67
 
-## internal/cmd/cli.go c2c5c2df47f6
+## internal/cmd/cli.go a219b06e2bda
 
-## internal/cmd/cli_test.go 0e850d23020e
+## internal/cmd/cli_test.go 7d81f43f7a61
 
 ## internal/cmd/config.go 9f07f6e6fb41
 
@@ -173,13 +175,13 @@
 
 ## internal/cmd/walk.go 6d04c25adccc
 
-## internal/coverage/classify.go 6b616b53745e
+## internal/coverage/classify.go 3241ba77c579
 
-## internal/coverage/classify_test.go e7727c4c28b0
+## internal/coverage/classify_test.go b3b2b786b7f0
 
 ## internal/coverage/fingerprint_test.go c1997d7c88fd
 
-## internal/coverage/rules.go b4cc99dd5cc8
+## internal/coverage/rules.go 1ad1f890d860
 
 ## internal/coverage/toml.go e589d6598ff9
 
@@ -189,11 +191,11 @@
 
 ## internal/doccheck/doccheck_test.go abb135342a7c
 
-## internal/drift/classify_test.go 0d968f7471f7
+## internal/drift/classify_test.go 01a8287c471d
 
-## internal/drift/drift.go d10fc2b89ebe
+## internal/drift/drift.go 97dbf513e7ea
 
-## internal/drift/precheck_test.go de28d083fc2b
+## internal/drift/precheck_test.go 5e18db180299
 
 ## internal/entry/contract_test.go 6b29e63f7a69
 
@@ -207,9 +209,9 @@
 
 ## internal/entry/parse_test.go 0f734457df09
 
-## internal/entry/upgrade.go 75782ce9b662
+## internal/entry/upgrade.go 9cca10254795
 
-## internal/entry/upgrade_test.go 3a37634ce9be
+## internal/entry/upgrade_test.go 1fde5f2aef5f
 
 ## internal/entry/width.go 8a4977a4fe18
 
@@ -219,7 +221,7 @@
 
 ## internal/extract/classify_test.go bafcc5f69adb
 
-## internal/extract/decl.go 03f409574f31
+## internal/extract/decl.go c9db81c451f2
 
 ## internal/extract/decl_a.go c739b524b15e
 
@@ -227,7 +229,7 @@
 
 ## internal/extract/decl_other_test.go 61fdfddc265b
 
-## internal/extract/decl_sample_test.go 679854112982
+## internal/extract/decl_sample_test.go f35b1c582deb
 
 ## internal/extract/edge_test.go 0d1ed25a3a6c
 
@@ -259,9 +261,9 @@
 
 ## internal/indexfile/body_test.go 26eb4a5e4f1f
 
-## internal/indexfile/doc.go 145d7de8b711
+## internal/indexfile/doc.go fc644c9f2e7f
 
-## internal/indexfile/doc_test.go 1265c443e69b
+## internal/indexfile/doc_test.go 97c97d329b36
 
 ## internal/indexfile/edge_test.go f96793c485ac
 
@@ -291,9 +293,9 @@
 
 ## internal/mcpserver/fixture_test.go ab650edfe7c0
 
-## internal/mcpserver/mcpserver.go 347b2504314a
+## internal/mcpserver/mcpserver.go c2f3776c3a89
 
-## internal/mcpserver/mcpserver_test.go cb1c27c09868
+## internal/mcpserver/mcpserver_test.go 1c56489c56a5
 
 ## internal/mcpserver/serve_test.go 08e75f2c7371
 
@@ -329,13 +331,13 @@
 
 ## internal/source/dirsrc/dirsrc_test.go b93dacf244b2
 
-## internal/source/gitrepo/gitrepo.go 63d285424710
+## internal/source/gitrepo/gitrepo.go c3849541e891
 
 ## internal/source/gitrepo/gitrepo_test.go a9ee838ffe48
 
 ## internal/source/gitrepo/status_test.go 61a42d58ec9b
 
-## internal/source/source.go 68523e9acc96
+## internal/source/source.go d2edfc29ec8c
 
 ## internal/source/sourcetest/contract.go 4b72643fd476
 
@@ -343,7 +345,7 @@
 
 ## internal/source/svnsrc/internal_test.go 40d2b26b8810
 
-## internal/source/svnsrc/perf_test.go 66d13f6b636b
+## internal/source/svnsrc/perf_test.go aac957a688e5
 
 ## internal/source/svnsrc/svnsrc.go d9736f1ff9d7
 
@@ -359,4 +361,6 @@
 
 ## internal/tomlx/tomlx_test.go c5c14291d48b
 
-## skills/idx/SKILL.md 0cb4d72d16f3
+## internal/version/version.go 5b177bcd86f9
+
+## skills/idx/SKILL.md 7feb059e4447
