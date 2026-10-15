@@ -86,7 +86,7 @@ func TestStatusWhyGateBreakdownAndIntegrity(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit = %d，期望 %d\nstdout:\n%s\nstderr:\n%s", code, exitOK, out, errb)
 	}
-	if !strings.Contains(out, "GATE         丢弃 10 条       ├ G1 2  ├ BINARY 1  ├ CACHE 1  └ 其他 6 条（6 种原因）") {
+	if !strings.Contains(out, "GATE         丢弃 10 条       ├ G1 2  ├ BINARY 1  ├ CACHE 1  └ 其他 6 条（6 种原因）（历史累计）") {
 		t.Errorf("status 的 GATE 行：12 条记录里 2 条是 F 类（整文件失败），闸门/规则级是 10 条；"+
 			"原因名要列得出来（M5 的 P6）：\n%s", out)
 	}
@@ -101,7 +101,7 @@ func TestStatusWhyGateBreakdownAndIntegrity(t *testing.T) {
 	want := []string{
 		"DIGEST_MISSING 0 个  -",
 		// --why 是明细视图：**列全部原因**，不折叠成"其他"（status 行才折叠）。
-		"GATE 丢弃 10 条  ├ G1 2  ├ BINARY 1  ├ CACHE 1  ├ G2 1  ├ G3 1  ├ NONUTF8 1  ├ READ 1  ├ S3:长度 1  └ S4:条数 1",
+		"GATE 丢弃 10 条  ├ G1 2  ├ BINARY 1  ├ CACHE 1  ├ G2 1  ├ G3 1  ├ NONUTF8 1  ├ READ 1  ├ S3:长度 1  └ S4:条数 1（历史累计）",
 		"RETIRED 待裁决 0 条  -",
 		"F! 截断 0 条  -",
 		"S? 推断 0 条  -",
@@ -300,7 +300,7 @@ func TestStatusWhyOnlyRetiredBroken(t *testing.T) {
 	why := whyLines(t, out)
 	want := []string{
 		"DIGEST_MISSING 0 个  -",
-		"GATE 丢弃 1 条  └ G1 1",
+		"GATE 丢弃 1 条  └ G1 1（历史累计）",
 		"RETIRED 读取 retired.tsv 失败: ",
 		"F! 截断 0 条  -",
 		"S? 推断 0 条  -",

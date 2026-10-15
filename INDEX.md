@@ -1,21 +1,21 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"1a9cca4bb3c3287a6bca4bcafa125f98bc107bb6","cov":"34f7682fd3bc"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"d3f035cf3472775fd2bf44f1778493c7a70c92bd","cov":"bb49fb7394d2"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
 ## .github/workflows/ci.yml dd7e1d210c12
 
-## ARCHITECTURE.md 8344eab4349a
+## ARCHITECTURE.md 8b6b75279251
 
 ## CONTEXT.md 6245682443bf
 
-## PRD.md 249b24b3f3bd
+## PRD.md efad509c3dc8
 
-## README.md f42f52d746a4
+## README.md 9e0b9e4dad33
 
-## TESTING.md 3707bb16f2af
+## TESTING.md 3fb370699a23
 
 ## cmd/idx-mcp/main.go e4bdf065a165
 
@@ -23,7 +23,7 @@
 
 ## docs/DOC-MAP.md 4e3cb984fa7e
 
-## docs/METRICS.md 794dcab3a35f
+## docs/METRICS.md 64c6eb8e8545
 
 ## docs/adr/0002-工作区谓词与-racy-git.md 37e10b24cd9f
 
@@ -31,7 +31,7 @@
 
 ## docs/adr/README.md 64c9f75c50fe
 
-## docs/plan/M2-接口冻结.md 3ca80f4dafe6
+## docs/plan/M2-接口冻结.md e0575d7b30a2
 
 ## docs/plan/M2-端到端演练.py d93b8840f6c4
 
@@ -39,7 +39,9 @@
 
 ## docs/plan/M3-svn.md 2e5f325ca6d0
 
-## docs/plan/M4-MCP.md 05f9eb7fce10
+## docs/plan/M4-MCP.md a65af97ac333
+
+## docs/plan/M5-真机验收修复.md 73e7b24d1a9f
 
 ## docs/plan/archive/M1-phase1-接口冻结.md 96a022c8265b
 
@@ -117,9 +119,9 @@
 
 ## docs/research/proto/verify_fix.py e5a4df5ddb44
 
-## internal/cmd/build.go 0b325e4f483e
+## internal/cmd/build.go da9faaa4c526
 
-## internal/cmd/build_test.go 51bcccc9dc0a
+## internal/cmd/build_test.go 83546333577b
 
 ## internal/cmd/cache.go bb5b407dbf71
 
@@ -127,11 +129,11 @@
 
 ## internal/cmd/cli.go c2c5c2df47f6
 
-## internal/cmd/cli_test.go 11f11d1c4820
+## internal/cmd/cli_test.go 8270565a57aa
 
 ## internal/cmd/config.go 9f07f6e6fb41
 
-## internal/cmd/generate.go 41bd562d0c1a
+## internal/cmd/generate.go eafeb05c299b
 
 ## internal/cmd/init.go 5f3ec4cf117b
 
@@ -139,11 +141,11 @@
 
 ## internal/cmd/json.go 1cc4c9099ad6
 
-## internal/cmd/json_test.go b3a2e764918e
+## internal/cmd/json_test.go 5e5e0f22a98b
 
-## internal/cmd/perf_test.go 6037c918b6f6
+## internal/cmd/perf_test.go 0f3456509cdc
 
-## internal/cmd/project.go f32ed02655fb
+## internal/cmd/project.go a3bc71b8c150
 
 ## internal/cmd/read.go 80ed94a53539
 
@@ -155,15 +157,15 @@
 
 ## internal/cmd/repos_test.go 1848653ef436
 
-## internal/cmd/status.go 76c1caa591f7
+## internal/cmd/status.go 0c6b868deaea
 
-## internal/cmd/status_state_test.go 8604b432a1c5
+## internal/cmd/status_state_test.go aca19cf7537d
 
-## internal/cmd/svn_test.go 8f904ad4d8b1
+## internal/cmd/svn_test.go e18b03296be2
 
-## internal/cmd/sync.go 1cb901d62948
+## internal/cmd/sync.go 7e5e1591d1d9
 
-## internal/cmd/sync_test.go d3e36200a1aa
+## internal/cmd/sync_test.go 9c3236722649
 
 ## internal/cmd/verify.go dfd0334e6dd4
 
@@ -171,13 +173,13 @@
 
 ## internal/cmd/walk.go 6d04c25adccc
 
-## internal/coverage/classify.go 9589b0d32532
+## internal/coverage/classify.go 6b616b53745e
 
-## internal/coverage/classify_test.go ab3f2f819387
+## internal/coverage/classify_test.go e7727c4c28b0
 
-## internal/coverage/fingerprint_test.go 762294dcb2e9
+## internal/coverage/fingerprint_test.go c1997d7c88fd
 
-## internal/coverage/rules.go 6d3db58857fc
+## internal/coverage/rules.go b4cc99dd5cc8
 
 ## internal/coverage/toml.go e589d6598ff9
 
@@ -193,7 +195,7 @@
 
 ## internal/drift/precheck_test.go de28d083fc2b
 
-## internal/entry/contract_test.go 537a9ebc58bd
+## internal/entry/contract_test.go 6b29e63f7a69
 
 ## internal/entry/gate.go 33545b5810c9
 
@@ -205,9 +207,9 @@
 
 ## internal/entry/parse_test.go 0f734457df09
 
-## internal/entry/upgrade.go 24983b4c5afd
+## internal/entry/upgrade.go 75782ce9b662
 
-## internal/entry/upgrade_test.go fbda1835f7ba
+## internal/entry/upgrade_test.go 3a37634ce9be
 
 ## internal/entry/width.go 8a4977a4fe18
 
@@ -217,7 +219,7 @@
 
 ## internal/extract/classify_test.go bafcc5f69adb
 
-## internal/extract/decl.go 31ab69a58087
+## internal/extract/decl.go 03f409574f31
 
 ## internal/extract/decl_a.go c739b524b15e
 
@@ -225,7 +227,7 @@
 
 ## internal/extract/decl_other_test.go 61fdfddc265b
 
-## internal/extract/decl_sample_test.go 0a44f1a55b63
+## internal/extract/decl_sample_test.go 679854112982
 
 ## internal/extract/edge_test.go 0d1ed25a3a6c
 
@@ -287,17 +289,17 @@
 
 ## internal/mcpserver/call.go a8257b344215
 
-## internal/mcpserver/fixture_test.go cdc2c25d72f7
+## internal/mcpserver/fixture_test.go ab650edfe7c0
 
 ## internal/mcpserver/mcpserver.go 347b2504314a
 
-## internal/mcpserver/mcpserver_test.go 113fd2006f96
+## internal/mcpserver/mcpserver_test.go cb1c27c09868
 
 ## internal/mcpserver/serve_test.go 08e75f2c7371
 
-## internal/mcpserver/tools.go 1514825aaacb
+## internal/mcpserver/tools.go 88c6c9d24042
 
-## internal/mcpserver/tools_test.go f944b2174efb
+## internal/mcpserver/tools_test.go e80a32ee6401
 
 ## internal/modelfile/cache.go 09cfdc52df6a
 
@@ -311,9 +313,9 @@
 
 ## internal/modelfile/edge_test.go 3bd0dbe52312
 
-## internal/modelfile/generator.go 9fd94e87854d
+## internal/modelfile/generator.go 22b263639e72
 
-## internal/modelfile/generator_test.go 4335e7a0e27e
+## internal/modelfile/generator_test.go 72a2b8175b7b
 
 ## internal/modelfile/modelfile.go 0c6b176da483
 
@@ -327,13 +329,13 @@
 
 ## internal/source/dirsrc/dirsrc_test.go b93dacf244b2
 
-## internal/source/gitrepo/gitrepo.go 63ea2e7686f0
+## internal/source/gitrepo/gitrepo.go 63d285424710
 
 ## internal/source/gitrepo/gitrepo_test.go a9ee838ffe48
 
 ## internal/source/gitrepo/status_test.go 61a42d58ec9b
 
-## internal/source/source.go cc83e68e0d3d
+## internal/source/source.go 68523e9acc96
 
 ## internal/source/sourcetest/contract.go 4b72643fd476
 
@@ -353,6 +355,6 @@
 
 ## internal/statcache/statcache_test.go c6369410a3ed
 
-## internal/tomlx/tomlx.go c52ed4ad16b7
+## internal/tomlx/tomlx.go 98bddf201768
 
 ## internal/tomlx/tomlx_test.go c5c14291d48b

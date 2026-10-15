@@ -322,8 +322,14 @@ func (rb rejectBuckets) gateText() string {
 // 大头（S 长度超限），而固定桶把它藏在最后一位——名字一露出来，用户当场就知道
 // 该改什么（改上限，还是改 prompt）。
 //
-// limit 的两个用法：status 行取拒绝rejectBucketMax（一行读得完）；
+// limit 的两个用法：status 行取 rejectBucketMax（一行读得完）；
 // `--why` 取 0 = 全部列出（那本来就是明细视图）。
+//
+// ⚠️ **计数是历史累计**，与 FAILED 行同源：rejected.tsv 只增不减（它是 I3
+// 「无静默丢失」的证据），所以一次成功重建之后旧记录仍在。真机验收里这一点
+// 很刺眼：同一份索引在三次运行后显示 `GATE 丢弃 1268 条`，而**当前**这份索引
+// 里 S 有 374 条、只丢了 310 条。标注比一个漂亮的假数字诚实。
+// （更深的正解是给记录加上 src_id 归属，那是格式变更，不在 M5。）
 func (rb rejectBuckets) gateBreakdown(limit int) string {
 	if rb.err != nil {
 		return "状态文件读不出来，计数不可信"
@@ -366,7 +372,7 @@ func (rb rejectBuckets) gateBreakdown(limit int) string {
 			}
 			parts = append(parts, fmt.Sprintf("%s %s %d", mark, x.name, x.n))
 		}
-		return strings.Join(parts, "  ")
+		return strings.Join(parts, "  ") + "（历史累计）"
 	}
 	parts := make([]string, 0, len(list))
 	for i, x := range list {
@@ -376,7 +382,7 @@ func (rb rejectBuckets) gateBreakdown(limit int) string {
 		}
 		parts = append(parts, fmt.Sprintf("%s %s %d", mark, x.name, x.n))
 	}
-	return strings.Join(parts, "  ")
+	return strings.Join(parts, "  ") + "（历史累计）"
 }
 
 func (rb rejectBuckets) failedText() string {
