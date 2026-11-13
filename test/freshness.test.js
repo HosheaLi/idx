@@ -161,3 +161,21 @@ test('今日动态：降级只在发生的那一刻记一次，之后不重复',
   assert.equal(notes.length, 1, `只记一次降级，实际 ${notes.length}`);
   assert.match(notes[0].text, /已降级/);
 });
+
+test('今日动态：检测到漂移但没同步也记（超上限 / 预算不够）', async () => {
+  const overCap = harness({ drift: 20, maxFilesPerTurn: 8 });
+  await overCap.freshness.noteTurnEnd('/p');
+  const capEntry = overCap.logEntries.find((entry) => entry.kind === 'drift');
+  assert.ok(capEntry !== undefined, '超上限要记一条漂移');
+  assert.equal(capEntry.files, 20);
+  assert.equal(capEntry.ok, false);
+  assert.match(capEntry.text, /超过单回合上限|>>>|> 单回合上限/);
+  assert.equal(overCap.calls.sync, 0);
+
+  const broke = harness({ drift: 3, budgetOk: false });
+  await broke.freshness.noteTurnEnd('/p');
+  const budgetEntry = broke.logEntries.find((entry) => entry.kind === 'drift');
+  assert.ok(budgetEntry !== undefined, '预算不够要记一条漂移');
+  assert.match(budgetEntry.text, /预算不够/);
+  assert.equal(broke.calls.sync, 0);
+});

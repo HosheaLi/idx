@@ -206,3 +206,30 @@ test('今日动态：面板同步与建索引都记进同一份日志，state �
   assert.equal(state.data.logToday.entries.length, 1);
   assert.equal(state.data.logToday.entries[0].source, 'panel');
 });
+
+test('今日动态：面板「检测」看见漂移就记一条，drift=0 不记', async () => {
+  const { root, methods, logEntries } = await harness();
+  await methods.status({ root }); // harness 的假 cli 报 stale 1
+  assert.equal(logEntries.length, 1);
+  assert.equal(logEntries[0].kind, 'drift');
+  assert.equal(logEntries[0].source, 'panel');
+  assert.equal(logEntries[0].files, 1);
+
+  const cleanHome = await mkdtemp(join(tmpdir(), 'dsh-idx-rpc-clean-'));
+  const cleanRoot = join(cleanHome, 'proj');
+  const cleanStore = createConfigStore({ dshHome: cleanHome });
+  const cleanLog = [];
+  const cleanBudget = createBudget({ dshHome: cleanHome });
+  const cleanMethods = createRpcMethods({
+    ctx: { get: () => undefined, sessions: { list: () => [] } },
+    store: cleanStore,
+    cli: { bin: '/fake/idx', available: () => true, status: async () => ({ ok: true, code: 0, data: { status: 'CLEAN', stale: [], missing: [] } }) },
+    budget: cleanBudget,
+    freshness: createFreshness({ store: cleanStore, cli: {}, credentials: {}, budget: cleanBudget }),
+    credentials: {},
+    onConfigChanged: () => {},
+    log: { async append(entry) { cleanLog.push(entry); }, async today() { return { day: '', entries: cleanLog }; } },
+  });
+  await cleanMethods.status({ root: cleanRoot });
+  assert.equal(cleanLog.length, 0, '没有漂移就不记，避免刷屏');
+});

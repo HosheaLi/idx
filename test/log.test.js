@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { MAX_ENTRIES, createIndexLog } from '../lib/log.js';
+import { createIndexLog } from '../lib/log.js';
 
 async function home() {
   return mkdtemp(join(tmpdir(), 'dsh-idx-log-'));
@@ -45,16 +45,16 @@ test('跨日：只留当天，新的一天从空开始', async () => {
   assert.equal(entries[0].root, '/p2');
 });
 
-test(`上限 ${MAX_ENTRIES} 条：超出丢最旧的`, async () => {
+test('不设条数上限：一天发生多少就记多少，只有跨日才清', async () => {
   const dshHome = await home();
   const log = createIndexLog({ dshHome });
-  for (let i = 0; i < MAX_ENTRIES + 5; i += 1) {
+  for (let i = 0; i < 300; i += 1) {
     await log.append({ root: `/p${i}`, kind: 'sync', ok: true });
   }
   const { entries } = await log.today();
-  assert.equal(entries.length, MAX_ENTRIES);
-  assert.equal(entries.at(-1).root, `/p${MAX_ENTRIES + 4}`, '保留最近的');
-  assert.equal(entries[0].root, '/p5', '最旧的 5 条被丢掉');
+  assert.equal(entries.length, 300);
+  assert.equal(entries[0].root, '/p0', '最早的也在');
+  assert.equal(entries.at(-1).root, '/p299');
 });
 
 test('并发追加不丢条目（写入串行化）', async () => {
@@ -84,7 +84,7 @@ test('字段兜底：未知 kind 变 note、超长文本截断、NaN 丢弃', as
   await log.append({ root: '/p1', kind: 'nope', ok: false, text: 'x'.repeat(1000), files: Number.NaN, yuan: 1 });
   const entry = (await log.today()).entries[0];
   assert.equal(entry.kind, 'note');
-  assert.equal(entry.text.length, 300);
+  assert.equal(entry.text.length, 500);
   assert.equal(entry.files, undefined);
   assert.equal(entry.yuan, 1);
   assert.equal(entry.ok, false);
