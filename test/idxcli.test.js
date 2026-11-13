@@ -66,3 +66,29 @@ test('sync：解析账目并透传退出码', async () => {
   assert.equal(res.summary.calls, 6);
   assert.equal(res.summary.tokensIn, 9000);
 });
+
+test('resolveCredential：服务未注册时给出可执行建议', async () => {
+  const { resolveCredential } = await import('../lib/idxcli.js');
+  const res = await resolveCredential(() => undefined);
+  assert.equal(res.ok, false);
+  assert.match(res.reason, /设置 → 模型/);
+});
+
+test('resolveCredential：getter 每次现取（apply 时服务还没注册也能拿到）', async () => {
+  const { resolveCredential } = await import('../lib/idxcli.js');
+  let service;
+  const getter = () => service;
+  // 模拟"先取一次"，再让服务上线。
+  service = { resolve: async () => ({ value: 'sk-live' }) };
+  const res = await resolveCredential(getter);
+  assert.equal(res.ok, true);
+  assert.equal(res.env.DEEPSEEK_API_KEY, 'sk-live');
+});
+
+test('resolveCredential：空值算未配置，并提示去哪里配', async () => {
+  const { resolveCredential } = await import('../lib/idxcli.js');
+  const res = await resolveCredential({ resolve: async () => ({ value: '' }) });
+  assert.equal(res.ok, false);
+  assert.match(res.reason, /DEEPSEEK_API_KEY/);
+  assert.match(res.reason, /设置 → 模型/);
+});

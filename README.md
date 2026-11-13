@@ -106,6 +106,22 @@ MCP 与原生注册进的是**同一个** `ctx.tools` 注册表；差别在作�
 2. **主按钮必须成对使用** `--dsw-alias-button-primary-fill` + `--dsw-alias-label-primary-foreground`：
    深色主题下 `--dsw-alias-brand-primary` 偏亮，拿它打底配白字会出现"白底白字"的隐形按钮。
 
+## 凭据从哪来
+
+`idx build` / `idx sync` 要调 DeepSeek 模型，需要 `DEEPSEEK_API_KEY`。插件**不把密钥写进任何文件**，而是每次同步时向 DSH 凭据服务现取：
+
+1. `ctx.credentials.resolve('DEEPSEEK_API_KEY')` —— 就是「设置 → 模型」里保存的那个 Key（落在 `~/.dsh/.credentials.yaml` 的 `refs` 段）；
+2. 取到的值只作为子进程环境变量传给 `idx`，不进日志、不进配置、不进会话。
+
+看到「自动同步已跳过：未找到 DEEPSEEK_API_KEY」时：
+
+- **它说的事**：凭据服务里没有这个引用（或服务本身不可用），所以插件不敢发起付费调用。
+- **怎么配**：设置 → 模型 → 填/重存 DeepSeek API Key；或者在你启动 App 的环境里导出同名变量。
+- **改完要不要重启**：不用——凭据是**每次现取**的，重存后点一次「同步」或切一次模式就会重试。
+
+> ⚠️ 0.1.x 的已知坑（已修）：`apply` 时取一次 `ctx.credentials` 存下来，若那时服务还没注册，
+> 之后即使存了 Key 也会一直报"未找到"。现在传的是 getter，每次同步现取。
+
 ## 安装与验收
 
 ```sh
