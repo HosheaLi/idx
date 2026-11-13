@@ -20,6 +20,8 @@ description: 用 idx 读项目索引，替代"搜索 + 通读源码"建立全局
 
 `idx_read` 的第一行恒为裁决（`CLEAN`/`STALE`/`OVERDUE`/`UNVERIFIABLE`），其后才是内容——**先看这一行再决定信不信后面每条**。需要更细的视图（`--why`、`--json`）或在没有 MCP 的宿主里用时走 CLI。
 
+**`repo` 必须给绝对路径**（本机实测）：MCP 进程的 cwd 是 `~/.dsh/profiles/<profile>`，不是会话工作区——省略 `repo` 去查任何项目都会报「未建立索引」。CLI 在 bash 里没有这个问题（cwd 就是工作区）。
+
 **完成判据**：拿到条目时，手里有首行裁决，且能说出"这份索引覆盖不覆盖当前代码"。
 
 ## 判读与处置
@@ -32,6 +34,8 @@ description: 用 idx 读项目索引，替代"搜索 + 通读源码"建立全局
 | exit 2（`OVERDUE`/`UNVERIFIABLE`/标记损坏） | 判不了：环境、装配或契约版本对不上 | 报原文，别猜 |
 
 **工作区脏 ≠ 索引陈旧**：`status`/`verify` 只跑提交↔提交的覆盖谓词，未提交的改动不会让它们报 STALE；`read` 会报（`已变 N 个（未提交）`）——那是请求的文件本身的真实状态。
+
+**提交后即 STALE**：`commit` 一落，覆盖集合就向前推进，索引要 `idx sync` 才追上——`status` 会报「未覆盖 HEAD」，`read` 会报「已变」。这是设计，不是坏味道。
 
 `GATE` 与 `EXCLUDED` 两行是**口径与历史累计**（被闸门丢弃过的条目、不进覆盖集合的文件），不代表当前内容有错——只有 `STALE`/`MISSING`/`ORPHAN` 才说明索引与代码对不上。
 
@@ -53,6 +57,12 @@ description: 用 idx 读项目索引，替代"搜索 + 通读源码"建立全局
 ## 花钱的两条命令
 
 `idx sync` / `idx build` 会调云端模型（成本量级与缓存命中的口径见 `idx` 仓库的 `docs/METRICS.md §4`；`sync` 命中内容寻址缓存时零调用）——**只在用户明确要求时跑，不为了让 `status` 变绿而跑**。没有配置模型时 `idx build` 写骨架条目（免费，仍可校验、可进门禁）。
+
+**密钥不在 shell 里**（本机实测）：`DEEPSEEK_API_KEY` 只存在 DSH 凭据库（`~/.dsh/.credentials.yaml` 的 `refs` 段）。直接跑 `idx build`/`sync` 会拿到 HTTP 401 并以 **exit 3** 结束——它不会写坏索引，但也什么都没做。要在命令里临时注入，**别把值写进任何文件**：
+
+```sh
+DEEPSEEK_API_KEY="$(awk '/^  DEEPSEEK_API_KEY:/{print $2}' ~/.dsh/.credentials.yaml)" ~/go/bin/idx sync
+```
 
 ## 指针
 
