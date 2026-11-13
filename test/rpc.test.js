@@ -15,7 +15,7 @@ import { createConfigStore } from '../lib/config.js';
 import { createFreshness } from '../lib/freshness.js';
 import { createRpcMethods } from '../lib/rpc.js';
 
-async function harness() {
+async function harness({ syncDelayMs = 0 } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'dsh-idx-rpc-'));
   const root = join(home, 'proj');
   const store = createConfigStore({ dshHome: home });
@@ -26,6 +26,7 @@ async function harness() {
       return { ok: true, code: 1, data: { status: 'STALE', src_kind: 'dir', src_id: 'x', stale: ['a.js'], missing: [] } };
     },
     async sync() {
+      if (syncDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, syncDelayMs));
       return { ok: true, code: 0, text: '同步完成', summary: { changed: 1, calls: 2, tokensIn: 3000, tokensOut: 80 } };
     },
     async build() {
@@ -77,13 +78,22 @@ test('status：把漂移数折成面板字段', async () => {
   assert.equal(res.data.drift, 1);
 });
 
-test('syncNow：记账并返回花费', async () => {
+test('syncNow：立刻返回，任务在后台跑完并记账', async () => {
   const { root, methods, budget } = await harness();
   const res = await methods.syncNow({ root });
   assert.equal(res.ok, true);
-  assert.ok(res.data.yuan > 0);
-  const today = await budget.today();
-  assert.ok(today.spendYuan > 0);
+  assert.equal(res.data.started, true);
+
+  for (let i = 0; i < 50; i += 1) {
+    const job = await methods.job({ root });
+    if (job.data.running === false) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const job = await methods.job({ root });
+  assert.equal(job.data.running, false);
+  assert.equal(job.data.ok, true);
+  assert.match(job.data.text, /同步完成：1 个文件/);
+  assert.ok((await budget.today()).spendYuan > 0);
 });
 
 test('build：后台任务单飞，完成后 job 可见', async () => {
@@ -120,4 +130,44 @@ test('status：未建立索引也返回 ok:true + data.error（面板据此画"�
   assert.equal(res.ok, true);
   assert.match(res.data.error, /未建立索引/);
   assert.equal(res.data.code, 3);
+});
+
+test('syncNow：同一个根同时只跑一个同步（重复点击不重复花钱）', async () => {
+  const { root, methods } = await harness({ syncDelayMs: 30 });
+  const first = await methods.syncNow({ root });
+  assert.equal(first.data.started, true);
+  const second = await methods.syncNow({ root });
+  assert.equal(second.data.started, false);
+  assert.match(second.data.reason, /已有任务在跑/);
+  for (let i = 0; i < 60; i += 1) {
+    const job = await methods.job({ root });
+    if (job.data.running === false) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal((await methods.job({ root })).data.running, false);
+});
+
+test('撞车：自动同步占着锁时，面板任务拒绝启动（不并发写 INDEX.md）', async () => {
+  const { createRootLock } = await import('../lib/rootlock.js');
+  const { root, store, budget, methods: _unused } = await harness();
+  const lock = createRootLock();
+  const { createFreshness } = await import('../lib/freshness.js');
+  const freshness = createFreshness({ store, cli: { available: () => true, status: async () => ({ ok: false }), sync: async () => ({}) }, credentials: {}, budget, lock });
+  const { createRpcMethods } = await import('../lib/rpc.js');
+  const methods = createRpcMethods({
+    ctx: { get: () => undefined, sessions: { list: () => [] } },
+    store,
+    cli: { bin: '/fake/idx', available: () => true, status: async () => ({ ok: true, code: 0, data: { status: 'STALE', stale: [], missing: [] } }), sync: async () => ({ ok: true, code: 0, text: '', summary: { changed: 0, calls: 0 } }), build: async () => ({ ok: true, code: 0, text: '', summary: { changed: 0, calls: 0 } }) },
+    budget,
+    freshness,
+    credentials: { resolve: async () => ({ value: 'sk-test' }) },
+    onConfigChanged: () => {},
+    lock,
+  });
+
+  lock.tryAcquire(root, 'auto');
+  const res = await methods.syncNow({ root });
+  assert.equal(res.data.started, false);
+  assert.match(res.data.reason, /自动同步|auto/);
+  lock.release(root, 'auto');
 });

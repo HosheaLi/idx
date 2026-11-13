@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { DEGRADE_AFTER, createFreshness } from '../lib/freshness.js';
 
 /** 造一份假依赖：可配置漂移数、预算、凭据与同步结果。 */
-function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay } = {}) {
+function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay, lock } = {}) {
   const calls = { status: 0, sync: 0, record: [] };
   const store = {
     async read() {
@@ -33,7 +33,7 @@ function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, 
     },
   };
   const credentials = { async resolve() { return key ? { value: 'sk-test' } : undefined; } };
-  const freshness = createFreshness({ store, cli, credentials, budget });
+  const freshness = createFreshness({ store, cli, credentials, budget, lock });
   return { freshness, calls };
 }
 
@@ -110,4 +110,17 @@ test('reset 清掉降级，允许重试', async () => {
   freshness.reset('/p');
   assert.equal(calls.sync, 0);
   assert.notEqual((await freshness.noteTurnEnd('/p')).action, 'degraded');
+});
+
+test('撞车：共享锁被别人占着时，回合末同步让路（不排队、不花钱）', async () => {
+  const { createRootLock } = await import('../lib/rootlock.js');
+  const lock = createRootLock();
+  const { freshness, calls } = harness({ drift: 3, lock });
+
+  lock.tryAcquire('/p', 'sync');
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'deferred');
+  assert.match(res.reason, /sync/);
+  assert.equal(calls.sync, 0, '一次模型调用都没发');
+  assert.equal(calls.status, 0, '锁挡在最前面，连 status 都不查');
 });
