@@ -102,3 +102,22 @@ test('build：后台任务单飞，完成后 job 可见', async () => {
   assert.equal(job.data.ok, true);
   assert.match(job.data.text, /建好了/);
 });
+
+test('status：未建立索引也返回 ok:true + data.error（面板据此画"未建立"）', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-idx-rpc2-'));
+  const root = join(home, 'proj');
+  const store = createConfigStore({ dshHome: home });
+  const cli = {
+    bin: '/fake/idx',
+    available: () => true,
+    async status() { return { ok: false, code: 3, error: '未建立索引' }; },
+  };
+  const budget = createBudget({ dshHome: home });
+  const freshness = createFreshness({ store, cli, credentials: {}, budget });
+  const methods = createRpcMethods({ ctx: { get: () => undefined, sessions: { list: () => [] } }, store, cli, budget, freshness, credentials: {}, onConfigChanged: () => {} });
+
+  const res = await methods.status({ root });
+  assert.equal(res.ok, true);
+  assert.match(res.data.error, /未建立索引/);
+  assert.equal(res.data.code, 3);
+});
