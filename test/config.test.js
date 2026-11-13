@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { normalizeRoot } from '../lib/scope.js';
 import {
   CONFIG_VERSION,
   DEFAULT_ENTRY,
@@ -54,7 +55,7 @@ test('createConfigStore：写盘后可读回，并保留未知顶层键', async 
 
   const raw = JSON.parse(await readFile(store.globalPath, 'utf8'));
   assert.equal(raw.version, CONFIG_VERSION);
-  assert.equal(raw.workspaces[root].mode, 'auto');
+  assert.equal(raw.workspaces[normalizeRoot(root)].mode, 'auto');
 
   // 手工塞一个本插件不认识的键，再写一次，它必须还在。
   raw.futureKey = { hello: 1 };
@@ -64,7 +65,7 @@ test('createConfigStore：写盘后可读回，并保留未知顶层键', async 
 
   const again = JSON.parse(await readFile(store.globalPath, 'utf8'));
   assert.deepEqual(again.futureKey, { hello: 1 });
-  assert.equal(again.workspaces[root].maxFilesPerTurn, 3);
+  assert.equal(again.workspaces[normalizeRoot(root)].maxFilesPerTurn, 3);
 
   const { entry } = await store.read(root);
   assert.equal(entry.mode, 'auto');
@@ -104,4 +105,22 @@ test('createConfigStore：坏的配置项回落默认值而不是抛错', async 
 
   const { entry } = await store.read(root);
   assert.equal(entry.mode, DEFAULT_ENTRY.mode);
+});
+
+test('createConfigStore：同一目录的不同写法（符号链接）命中同一份配置', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-idx-key-'));
+  const real = join(dir, 'real');
+  const link = join(dir, 'link');
+  await mkdir(real, { recursive: true });
+  await symlink(real, link, 'dir');
+  const store = createConfigStore({ dshHome: join(dir, 'home') });
+
+  await store.write(link, { mode: 'auto' }); // 用链接路径写
+  const { entry } = await store.read(real); // 用真实路径读
+  assert.equal(entry.mode, 'auto');
+
+  await store.write(real, { maxFilesPerTurn: 4 }); // 写回不应新增第二个键
+  const raw = JSON.parse(await readFile(store.globalPath, 'utf8'));
+  assert.equal(Object.keys(raw.workspaces).length, 1);
+  assert.equal(raw.workspaces[normalizeRoot(real)].mode, 'auto');
 });

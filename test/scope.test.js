@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,4 +39,16 @@ test('assertSafeRoot：拒绝家目录与文件系统根', () => {
 test('normalizeRoot：去掉末尾分隔符', () => {
   assert.equal(normalizeRoot('/tmp/a/b/'), '/tmp/a/b');
   assert.equal(normalizeRoot('/'), '/');
+});
+
+test('normalizeRoot：符号链接解到真实路径（/tmp ↔ /private/tmp 这类）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-idx-real-'));
+  const real = join(dir, 'real');
+  const link = join(dir, 'link');
+  await mkdir(real, { recursive: true });
+  await symlink(real, link, 'dir');
+
+  assert.equal(normalizeRoot(link), normalizeRoot(real));
+  // 不存在的路径不抛错，退化成字符串规范化
+  assert.equal(normalizeRoot(join(dir, 'not-yet')), join(dir, 'not-yet'));
 });
