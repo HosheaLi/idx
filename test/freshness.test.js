@@ -6,9 +6,12 @@ import { DEGRADE_AFTER, createFreshness } from '../lib/freshness.js';
 /** 造一份假依赖：可配置漂移数、预算、凭据与同步结果。 */
 function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay, lock, mode = 'auto' } = {}) {
   const calls = { status: 0, sync: 0, record: [] };
+  // 漂移数与上限可随时改：真实世界里代码会被提交掉、用户会把上限调大。
+  let currentDrift = drift;
+  let currentCap = maxFilesPerTurn;
   const store = {
     async read() {
-      return { entry: { mode, autoSync: true, dailyBudgetYuan: 1, maxFilesPerTurn } };
+      return { entry: { mode, autoSync: true, dailyBudgetYuan: 1, maxFilesPerTurn: currentCap } };
     },
   };
   const cli = {
@@ -17,7 +20,7 @@ function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, 
       calls.status += 1;
       if (statusDelay !== undefined) await statusDelay;
       if (!statusOk) return { ok: false, code: 3, error: '未建立索引' };
-      return { ok: true, code: drift === 0 ? 0 : 1, data: { status: drift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: drift }, (_, i) => `f${i}.js`) } };
+      return { ok: true, code: currentDrift === 0 ? 0 : 1, data: { status: currentDrift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: currentDrift }, (_, i) => `f${i}.js`) } };
     },
     async sync() {
       calls.sync += 1;
@@ -36,7 +39,15 @@ function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, 
   const logEntries = [];
   const log = { async append(entry) { logEntries.push(entry); } };
   const freshness = createFreshness({ store, cli, credentials, budget, lock, log });
-  return { freshness, calls, logEntries };
+  return {
+    freshness,
+    calls,
+    logEntries,
+    /** 改"下一次 status 报几个漂移"。 */
+    setDrift(next) { currentDrift = next; },
+    /** 改"单回合上限"（模拟用户在面板把上限调大）。 */
+    setCap(next) { currentCap = next; },
+  };
 }
 
 test('无漂移：不调用 sync', async () => {
@@ -112,6 +123,61 @@ test('reset 清掉降级，允许重试', async () => {
   freshness.reset('/p');
   assert.equal(calls.sync, 0);
   assert.notEqual((await freshness.noteTurnEnd('/p')).action, 'degraded');
+});
+
+test('降级后漂移归零：下一回合自动解除降级（不靠一个面板上不存在的按钮）', async () => {
+  const { freshness, calls, logEntries, setDrift } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  for (let i = 0; i < DEGRADE_AFTER; i += 1) await freshness.noteTurnEnd('/p');
+  assert.equal(freshness.stateOf('/p').degraded, true);
+
+  // 面板手动同步（或别的会话、另一台机器）把漂移追平了。原来这里会永久卡在
+  // 「已降级 + 一个陈旧的漂移数」，用户点「同步」看到 0 个文件无从对上。
+  setDrift(0);
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'skip');
+  assert.equal(freshness.stateOf('/p').degraded, false);
+  assert.equal(freshness.stateOf('/p').lastError, undefined);
+  assert.equal(freshness.stateOf('/p').lastDrift, 0);
+  assert.equal(calls.sync, 0, '没漂移绝不花钱');
+  assert.ok(logEntries.some((entry) => entry.kind === 'note' && /解除降级/.test(entry.text)));
+});
+
+test('降级后闸门放宽：条件不再成立就恢复自动同步（调大上限就是"手动处理"）', async () => {
+  const { freshness, calls, setCap } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  for (let i = 0; i < DEGRADE_AFTER; i += 1) await freshness.noteTurnEnd('/p');
+  assert.equal(freshness.stateOf('/p').degraded, true);
+
+  setCap(30); // 20 个漂移现在在上限内
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'sync');
+  assert.equal(calls.sync, 1);
+  assert.equal(freshness.stateOf('/p').degraded, false);
+  assert.equal(freshness.stateOf('/p').lastError, undefined);
+});
+
+test('降级后仍然追不平：继续停手，每回合只花一次零成本 status', async () => {
+  const { freshness, calls } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  for (let i = 0; i < DEGRADE_AFTER; i += 1) await freshness.noteTurnEnd('/p');
+  const before = calls.status;
+  assert.equal((await freshness.noteTurnEnd('/p')).action, 'degraded');
+  assert.equal(calls.status, before + 1);
+  assert.equal(calls.sync, 0);
+  assert.equal(freshness.stateOf('/p').degraded, true);
+});
+
+test('settle：手动同步成功后卡片立刻回到正常态', () => {
+  const { freshness } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  const state = freshness.stateOf('/p');
+  state.degraded = true;
+  state.deferred = 3;
+  state.lastError = '漂移 32 个 > 本回合上限 20';
+
+  freshness.settle('/p');
+  assert.equal(state.degraded, false);
+  assert.equal(state.deferred, 0);
+  assert.equal(state.lastError, undefined);
+  assert.equal(state.lastDrift, 0);
+  assert.equal(typeof state.lastSyncAt, 'string');
 });
 
 test('撞车：共享锁被别人占着时，回合末同步让路（不排队、不花钱）', async () => {
