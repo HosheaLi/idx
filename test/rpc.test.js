@@ -16,6 +16,8 @@ import { createFreshness } from '../lib/freshness.js';
 import { createRpcMethods } from '../lib/rpc.js';
 
 async function harness({ syncDelayMs = 0 } = {}) {
+  const logEntries = [];
+  const log = { async append(entry) { logEntries.push(entry); }, async today() { return { day: '2026-11-14', entries: logEntries }; } };
   const home = await mkdtemp(join(tmpdir(), 'dsh-idx-rpc-'));
   const root = join(home, 'proj');
   const store = createConfigStore({ dshHome: home });
@@ -43,8 +45,9 @@ async function harness({ syncDelayMs = 0 } = {}) {
     freshness,
     credentials: { resolve: async () => ({ value: 'sk-test' }) },
     onConfigChanged: () => {},
+    log,
   });
-  return { home, root, store, methods, budget };
+  return { home, root, store, methods, budget, logEntries };
 }
 
 test('setMode：只接受白名单字段，写盘后 state 可见', async () => {
@@ -186,4 +189,20 @@ test('setLimits：只接受两个闸门字段，非法值被拒，state 带每�
 
   const state = await methods.state();
   assert.deepEqual(state.data.workspaces[0].spendToday, { spendYuan: 0, calls: 0, files: 0 });
+});
+
+test('今日动态：面板同步与建索引都记进同一份日志，state 能读到', async () => {
+  const { root, methods, logEntries } = await harness();
+  await methods.syncNow({ root });
+  for (let i = 0; i < 50; i += 1) {
+    if ((await methods.job({ root })).data.running === false) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(logEntries.at(-1).kind, 'sync');
+  assert.equal(logEntries.at(-1).source, 'panel');
+  assert.ok(logEntries.at(-1).yuan > 0);
+
+  const state = await methods.state();
+  assert.equal(state.data.logToday.entries.length, 1);
+  assert.equal(state.data.logToday.entries[0].source, 'panel');
 });

@@ -33,8 +33,10 @@ function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, 
     },
   };
   const credentials = { async resolve() { return key ? { value: 'sk-test' } : undefined; } };
-  const freshness = createFreshness({ store, cli, credentials, budget, lock });
-  return { freshness, calls };
+  const logEntries = [];
+  const log = { async append(entry) { logEntries.push(entry); } };
+  const freshness = createFreshness({ store, cli, credentials, budget, lock, log });
+  return { freshness, calls, logEntries };
 }
 
 test('无漂移：不调用 sync', async () => {
@@ -123,4 +125,39 @@ test('撞车：共享锁被别人占着时，回合末同步让路（不排队�
   assert.match(res.reason, /sync/);
   assert.equal(calls.sync, 0, '一次模型调用都没发');
   assert.equal(calls.status, 0, '锁挡在最前面，连 status 都不查');
+});
+
+test('今日动态：自动同步成功记一笔（工作区、文件数、花费）', async () => {
+  const { freshness, logEntries } = harness({ drift: 3 });
+  await freshness.noteTurnEnd('/p');
+  assert.equal(logEntries.length, 1);
+  assert.equal(logEntries[0].kind, 'sync');
+  assert.equal(logEntries[0].source, 'auto');
+  assert.equal(logEntries[0].root, '/p');
+  assert.equal(logEntries[0].files, 3);
+  assert.ok(logEntries[0].yuan > 0);
+});
+
+test('今日动态：无凭据与 sync 失败都记 error；未花钱的动作不记', async () => {
+  const noKey = harness({ drift: 3, key: false });
+  await noKey.freshness.noteTurnEnd('/p');
+  assert.equal(noKey.logEntries.length, 1);
+  assert.equal(noKey.logEntries[0].kind, 'error');
+  assert.match(noKey.logEntries[0].text, /凭据|DEEPSEEK_API_KEY/);
+
+  const failed = harness({ drift: 3, syncOk: false });
+  await failed.freshness.noteTurnEnd('/p');
+  assert.equal(failed.logEntries[0].kind, 'error');
+
+  const clean = harness({ drift: 0 });
+  await clean.freshness.noteTurnEnd('/p');
+  assert.equal(clean.logEntries.length, 0, '无漂移不记，避免刷屏');
+});
+
+test('今日动态：降级只在发生的那一刻记一次，之后不重复', async () => {
+  const { freshness, logEntries } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  for (let i = 0; i < DEGRADE_AFTER + 2; i += 1) await freshness.noteTurnEnd('/p');
+  const notes = logEntries.filter((entry) => entry.kind === 'note');
+  assert.equal(notes.length, 1, `只记一次降级，实际 ${notes.length}`);
+  assert.match(notes[0].text, /已降级/);
 });
