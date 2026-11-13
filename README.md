@@ -110,10 +110,24 @@ MCP 与原生注册进的是**同一个** `ctx.tools` 注册表；差别在作�
 2. 未启用工作区的会话里没有这三个原生工具；
 3. 设置 →「索引」一节可用，能切换模式、看状态与花费。
 
-**仍未端到端确认**（需要一次真实回合）：
+已在真机端到端确认（2026-11-14 01:2x，用临时探针仓库 `/private/tmp/idx-probe`，
+避免污染真实工作区）：
 
-4. `turn/end` → `idx sync` 真的花出去一次钱（缓存目录出现新条目、面板「上次同步」不再是空）；
-5. 凭据 getter 修复后，面板不再报「未找到 DEEPSEEK_API_KEY」。
+1. 探针仓库 `idx build` 建 3 条条目，提交一个新文件制造漂移（`missing 1`）；
+2. 子会话在该目录起一个回合、回合结束 → 插件 `noteTurnEnd` → `idx sync`；
+3. 结果：`settings/idx-budget.json` 出现 `2026-11-14: {spendYuan: 0.001118, calls: 2, files: 1}`，
+   `~/.cache/idx` 新增 2 个条目，探针 `INDEX.md` 的 `src_id` 前进到新提交、`status` 变为 CLEAN。
+
+也就是说 **凭据 getter 修复后，自动同步真的会花钱并记账**；探针仓库已删除、配置项已摘除。
+
+同一次真机验证里还踩到两个坑（都已修，见提交记录）：
+
+- **`/tmp` 是符号链接**：会话 cwd 报 `/tmp/x`、配置里可能存 `/private/tmp/x`，
+  路径不统一就永远匹配不上，表现为"配了 auto 却什么都没注册"。现在 `normalizeRoot`
+  解链接，配置仓库按规范化路径复用已有键。
+- **git 后端只比提交**：改一个已被索引的文件但不提交，`idx status` 仍报 CLEAN；
+  `idx status --worktree` 与 `idx read` 才看得见（idx 的 D29 设计）。
+  所以 `idx_status` 的输出里显式写了这条口径。
 
 ## 面板
 
