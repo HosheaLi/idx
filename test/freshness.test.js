@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { DEGRADE_AFTER, createFreshness } from '../lib/freshness.js';
 
 /** 造一份假依赖：可配置漂移数、预算、凭据与同步结果。 */
-function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay, lock } = {}) {
+function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay, lock, mode = 'auto' } = {}) {
   const calls = { status: 0, sync: 0, record: [] };
   const store = {
     async read() {
-      return { entry: { mode: 'auto', autoSync: true, dailyBudgetYuan: 1, maxFilesPerTurn } };
+      return { entry: { mode, autoSync: true, dailyBudgetYuan: 1, maxFilesPerTurn } };
     },
   };
   const cli = {
@@ -178,4 +178,26 @@ test('今日动态：检测到漂移但没同步也记（超上限 / 预算不�
   assert.ok(budgetEntry !== undefined, '预算不够要记一条漂移');
   assert.match(budgetEntry.text, /预算不够/);
   assert.equal(broke.calls.sync, 0);
+});
+
+test('今日动态：仅工具模式看见漂移就记，同一漂移数只记一次', async () => {
+  const manual = harness({ mode: 'manual', drift: 4 });
+  await manual.freshness.noteTurnEnd('/p');
+  await manual.freshness.noteTurnEnd('/p');
+  const drifts = manual.logEntries.filter((entry) => entry.kind === 'drift');
+  assert.equal(drifts.length, 1, `同一漂移只记一次，实际 ${drifts.length}`);
+  assert.match(drifts[0].text, /仅工具模式/);
+  assert.equal(drifts[0].files, 4);
+  assert.equal(manual.calls.sync, 0, '仅工具模式绝不自动花钱');
+
+  // 漂移数变了，再记一条（说明"又落后了一截"）。
+  const changed = harness({ mode: 'manual', drift: 9 });
+  await changed.freshness.noteTurnEnd('/p');
+  assert.equal(changed.logEntries.filter((entry) => entry.kind === 'drift').length, 1);
+  assert.equal(changed.logEntries[0].files, 9);
+
+  // 干净时不记。
+  const clean = harness({ mode: 'manual', drift: 0 });
+  await clean.freshness.noteTurnEnd('/p');
+  assert.equal(clean.logEntries.length, 0);
 });
