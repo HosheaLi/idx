@@ -171,3 +171,19 @@ test('撞车：自动同步占着锁时，面板任务拒绝启动（不并发�
   assert.match(res.data.reason, /自动同步|auto/);
   lock.release(root, 'auto');
 });
+
+test('setLimits：只接受两个闸门字段，非法值被拒，state 带每工作区今日花费', async () => {
+  const { root, methods } = await harness();
+  const res = await methods.setLimits({ root, patch: { dailyBudgetYuan: 2.5, maxFilesPerTurn: 20 } });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.entry.dailyBudgetYuan, 2.5);
+  assert.equal(res.data.entry.maxFilesPerTurn, 20);
+
+  await assert.rejects(() => methods.setLimits({ root, patch: { mode: 'auto' } }), /不认识的字段/);
+  await assert.rejects(() => methods.setLimits({ root, patch: { dailyBudgetYuan: -1 } }), /非负数/);
+  await assert.rejects(() => methods.setLimits({ root, patch: { maxFilesPerTurn: 0 } }), /1–500/);
+  await assert.rejects(() => methods.setLimits({ root, patch: {} }), /不能为空/);
+
+  const state = await methods.state();
+  assert.deepEqual(state.data.workspaces[0].spendToday, { spendYuan: 0, calls: 0, files: 0 });
+});
