@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { DEGRADE_AFTER, createFreshness } from '../lib/freshness.js';
+
+/** 造一份假依赖：可配置漂移数、预算、凭据与同步结果。 */
+function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay } = {}) {
+  const calls = { status: 0, sync: 0, record: [] };
+  const store = {
+    async read() {
+      return { entry: { mode: 'auto', autoSync: true, dailyBudgetYuan: 1, maxFilesPerTurn } };
+    },
+  };
+  const cli = {
+    available: () => true,
+    async status() {
+      calls.status += 1;
+      if (statusDelay !== undefined) await statusDelay;
+      if (!statusOk) return { ok: false, code: 3, error: '未建立索引' };
+      return { ok: true, code: drift === 0 ? 0 : 1, data: { status: drift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: drift }, (_, i) => `f${i}.js`) } };
+    },
+    async sync() {
+      calls.sync += 1;
+      return { ok: syncOk, code: syncOk ? 0 : 3, text: '', summary: { changed: 1, calls: 2, tokensIn: 3000, tokensOut: 80 } };
+    },
+  };
+  const budget = {
+    async canSpend() {
+      return { ok: budgetOk, spent: 0, remaining: budgetOk ? 1 : 0 };
+    },
+    async record(delta) {
+      calls.record.push(delta);
+    },
+  };
+  const credentials = { async resolve() { return key ? { value: 'sk-test' } : undefined; } };
+  const freshness = createFreshness({ store, cli, credentials, budget });
+  return { freshness, calls };
+}
+
+test('无漂移：不调用 sync', async () => {
+  const { freshness, calls } = harness({ drift: 0 });
+  assert.equal((await freshness.noteTurnEnd('/p')).action, 'skip');
+  assert.equal(calls.status, 1);
+  assert.equal(calls.sync, 0);
+});
+
+test('漂移在上限内：同步一次并记账', async () => {
+  const { freshness, calls } = harness({ drift: 3 });
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'sync');
+  assert.equal(calls.sync, 1);
+  assert.equal(calls.record.length, 1);
+  assert.ok(calls.record[0].spendYuan > 0);
+});
+
+test('漂移超上限：不进 sync；连续 3 次后降级', async () => {
+  const { freshness, calls } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  for (let i = 0; i < DEGRADE_AFTER; i += 1) {
+    const res = await freshness.noteTurnEnd('/p');
+    // 第 DEGRADE_AFTER 次就返回 degraded（降级与"本次没做"是同一次决定）。
+    assert.equal(res.action, i + 1 === DEGRADE_AFTER ? 'degraded' : 'deferred');
+  }
+  assert.equal(calls.sync, 0);
+  assert.equal((await freshness.noteTurnEnd('/p')).action, 'degraded');
+  assert.equal(calls.sync, 0);
+});
+
+test('预算不够：不花钱并累计降级', async () => {
+  const { freshness, calls } = harness({ drift: 2, budgetOk: false });
+  assert.equal((await freshness.noteTurnEnd('/p')).action, 'deferred');
+  assert.equal(calls.sync, 0);
+});
+
+test('没有凭据：跳过并给出原因', async () => {
+  const { freshness, calls } = harness({ drift: 2, key: false });
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'skip');
+  assert.match(res.reason, /DEEPSEEK_API_KEY/);
+  assert.equal(calls.sync, 0);
+});
+
+test('sync 失败：记错误、不记账', async () => {
+  const { freshness, calls } = harness({ drift: 2, syncOk: false });
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'skip');
+  assert.match(res.reason, /sync 失败/);
+  assert.equal(calls.record.length, 0);
+});
+
+test('单飞：同步在途时第二次只标 pending', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { freshness, calls } = harness({ drift: 2, statusDelay: gate });
+
+  const first = freshness.noteTurnEnd('/p');
+  const second = await freshness.noteTurnEnd('/p');
+  assert.equal(second.action, 'deferred');
+  assert.match(second.reason, /已有同步在跑/);
+
+  release();
+  assert.equal((await first).action, 'sync');
+  assert.equal(calls.sync, 1);
+});
+
+test('reset 清掉降级，允许重试', async () => {
+  const { freshness, calls } = harness({ drift: 20, maxFilesPerTurn: 8 });
+  for (let i = 0; i < DEGRADE_AFTER; i += 1) await freshness.noteTurnEnd('/p');
+  assert.equal((await freshness.noteTurnEnd('/p')).action, 'degraded');
+
+  freshness.reset('/p');
+  assert.equal(calls.sync, 0);
+  assert.notEqual((await freshness.noteTurnEnd('/p')).action, 'degraded');
+});
