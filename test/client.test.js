@@ -42,8 +42,18 @@ test('client __logic：路径、时间、金额的显示口径', async () => {
   assert.equal(baseName('/Users/x/code/proj'), 'proj');
   assert.equal(baseName('/'), '/');
   assert.equal(shortenPath('/Users/x/code/proj'), '~/code/proj');
-  assert.equal(shortTime('2026-11-13T16:02:00.000Z'), '16:02');
+  // 时间按**本地**时区显示：日志里存的是 toISOString()（UTC），直接切第 11–16 位
+  // 会把本地 06:34 显示成 22:34，而"今天"的分组键与预算日切都是本地时区。
+  const iso = '2026-11-13T22:34:11.716Z';
+  const local = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  assert.equal(shortTime(iso), `${pad(local.getHours())}:${pad(local.getMinutes())}`);
+  if (local.getTimezoneOffset() !== 0) {
+    assert.notEqual(shortTime(iso), '22:34', '不能直接切 ISO 里的 UTC 小时');
+  }
+  assert.equal(shortTime(''), undefined);
   assert.equal(shortTime(undefined), undefined);
+  assert.equal(shortTime('不是时间'), undefined);
 
   assert.equal(money(0), '¥0.00');
   assert.equal(money(0.004), '<¥0.01');
