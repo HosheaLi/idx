@@ -91,7 +91,8 @@ func usage(w io.Writer) {
   idx verify  [--repo P] [--quiet]                           门禁语义：有漂移 exit 1
   idx sync    [--repo P] [--all] [--rev R]                   增量：只处理漂移文件
   idx build   [--repo P] [--rev R]                           全量重建
-  idx init    [--repo P] [--hook] [--hook=off]               接入：写 .idx.toml + 装提交门禁
+  idx init    [--repo P] [--hook] [--hook=off] [--agents=off]
+                                                            接入：写 .idx.toml + AGENTS.md 指针 + 装提交门禁
   idx repos                                                  多仓库总览（零模型、零网络）
   idx cache   gc | stat                                      内容寻址缓存：清理与统计
   idx --version                                              打印版本号

@@ -25,8 +25,9 @@ idx verify  [--repo P] [--quiet] [--deep] 门禁语义：有漂移 exit 1（可�
 idx sync    [--repo P] [--all] [--rev R] 增量：只处理漂移文件；--rev 指定要索引的提交
 idx build   [--repo P] [--rev R]         全量重建
 idx repos                                多仓库总览
-idx init    [--repo P] [--hook] [--hook=off]
-                                        接入：写 .idx.toml；--hook 装只读门禁。
+idx init    [--repo P] [--hook] [--hook=off] [--agents=off]
+                                        接入：写 .idx.toml、给 AGENTS.md 加一行指针；
+                                        --hook 装只读门禁。
                                         钩子写死 idx 的**绝对路径**（R9），二进制缺失/
                                         不可执行时打警告并 exit 0 放行——绝不卡住提交
 idx cache   gc | stat
@@ -42,7 +43,7 @@ idx cache   gc | stat
 |---|---|---|---|---|
 | 确定性 | `status` `verify` `read` `repos` | ❌ | ❌ | `verify` 门禁 ~9.4ms 级（原型期单项）；`status` 完整 ~100ms 级（6,804 文件 **101.7ms**，2026-10-15）；`--worktree` 热 143.6ms / 冷 329.4ms |
 | 生成 | `sync` `build` | ✅ | 视 provider | 秒级/文件 |
-| 接入 | `init` + 钩子 | ❌ | ❌ | 一次性 |
+| 接入 | `init` + 指针 + 钩子 | ❌ | ❌ | 一次性 |
 
 **只有生成层花钱。** 门禁、读取、状态检查全部落在确定性层——这是 R4/R8 成立的前提。
 
@@ -238,6 +239,16 @@ F: 封装 Redis 连接池与键前缀约定
 
 ~/.config/idx/config.toml   # **本机配置**：模型 + 仓库清单。不含覆盖规则
 ```
+
+> **`AGENTS.md` 那一行是接入的必需产物，不是可选装饰**（2026-11-14 补齐实现）：
+> `<root>/INDEX.md` 不会被任何宿主自动注入，`AGENTS.md` 会。`idx init` 因此保证它
+> 存在——缺失则创建、存在则追加、幂等；判据是行尾的 `<!-- idx-managed -->` 标记，
+> 已有标记就**一个字节都不改**（用户可能把那句话改成自己项目的说法）。
+> 内容固定为一句话，承载三件事：读索引用 `idx read`（不是通读 `INDEX.md`）、
+> 更新要花模型钱（`idx sync`，不能因为"想变绿"就跑）、`git status` 里的
+> `M INDEX.md` 属预期（索引随代码入库，提交之后必然落后一格，§9.1）。
+> 这一行是**确定性的**：没有时间戳、路径、探测结果——它随项目入库，每次不同的
+> 字节就是每个仓库的常驻 diff。`--agents=off` 跳过（AGENTS.md 由别的工具托管时）。
 
 > **两个配置文件的区别不是风格，是责任**：`.idx.toml` 决定**覆盖集合**，
 > 而覆盖集合决定 `INDEX.md` 的内容与 `src_id` 的重算结果，所以它**必须随项目走**；

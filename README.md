@@ -54,7 +54,7 @@ go install github.com/HosheaLi/idx/cmd/...@latest   # 需要 Go 1.26+
 
 ```sh
 cd 你的项目
-idx init --hook     # 写 .idx.toml + 装 pre-commit 门禁（不产生任何 commit）
+idx init --hook     # 写 .idx.toml + AGENTS.md 一行指针 + 装 pre-commit 门禁（不产生任何 commit）
 idx build           # 全量生成；未配置模型时写骨架条目，免费
 idx status          # 第 1 行是裁决：CLEAN / STALE，其后七行漂移报告
 idx read main.go    # 读条目：第一行是新鲜度，其后才是内容
@@ -74,7 +74,7 @@ idx verify          # 提交↔提交的覆盖谓词；给 pre-commit 与 CI 用
 | `idx repos` | 确定性 | 多仓库总览（读本机配置的 `[[repo]]`），绝不跑工作区谓词 |
 | `idx sync [--all] [--rev R]` | **生成（花钱）** | 增量：只处理漂移文件；`--all` 整份重做；同一提交重跑命中缓存、零调用 |
 | `idx build [--rev R]` | **生成（花钱）** | 全量重建；**未配置模型时写骨架条目**（免费，仍可校验/可进门禁） |
-| `idx init [--hook[=off]]` | 接入 | 写 `.idx.toml`；装/卸 pre-commit 门禁（**不产生任何 commit**）。钩子写死 idx 的**绝对路径**（不依赖 PATH），二进制缺失/不可执行时**打警告并放行**——绝不卡住提交；svn/dir 下装不了（无"提交"可挂载），`verify` 走 CI |
+| `idx init [--hook[=off]] [--agents=off]` | 接入 | 写 `.idx.toml`；给 `AGENTS.md` 加一行指针（缺失则创建、存在则追加、幂等，判据是 `<!-- idx-managed -->`；`--agents=off` 跳过）；装/卸 pre-commit 门禁（**不产生任何 commit**）。钩子写死 idx 的**绝对路径**（不依赖 PATH），二进制缺失/不可执行时**打警告并放行**——绝不卡住提交；svn/dir 下装不了（无"提交"可挂载），`verify` 走 CI |
 | `idx cache gc\|stat` | 接入 | 内容寻址缓存的清理与统计（`stat.tsv` 只报不删） |
 | `idx --version` / `-v` | 信息 | 打印版本号；唯一来源是 `internal/version`，MCP 的 `serverInfo` 读同一个常量 |
 | `idx-mcp` | MCP | 只读三工具 `idx_read`/`idx_status`/`idx_verify`，见 [M4 冻结](docs/plan/M4-MCP.md)；**它不会自己注册进宿主**，接法见下节 |
@@ -91,9 +91,9 @@ idx verify          # 提交↔提交的覆盖谓词；给 pre-commit 与 CI 用
 
 ## 接入 agent 宿主
 
-`idx` **不写任何宿主的配置**：`idx init` 只写 `<root>/.idx.toml` 与 pre-commit 钩子，
-`idx-mcp` 是一个等在那里的 stdio 服务端。所以"索引建好了但 agent 根本不知道要读它"
-是默认状态——**接入是使用者的手工步骤，一次**（PRD [T10](PRD.md)）。
+`idx` **不写任何宿主的配置**：`idx init` 只写 `<root>/.idx.toml`、`<root>/AGENTS.md` 里的一行指针（§2）与 pre-commit 钩子，
+`idx-mcp` 是一个等在那里的 stdio 服务端。**那行指针是自动的**（`idx init` 保证它存在），
+所以"索引存在"这件事 agent 一定知道；剩下的 MCP / 技能注册才需要手工做一次（PRD [T10](PRD.md)）。
 
 **① MCP 服务端（推荐）**。二进制在 `$(go env GOPATH)/bin/`，该目录**默认不在 PATH**、
 stdio 子进程也拿不到 PATH 变化，所以配置里写**绝对路径**：

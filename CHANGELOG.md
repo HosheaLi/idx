@@ -6,6 +6,16 @@
 
 性能/规模/成本的**数字不在本文件**——它们只有一处权威：[docs/METRICS.md](docs/METRICS.md)。
 
+## [未发布]
+
+### 新增
+
+- `idx init` 现在保证 `<root>/AGENTS.md` 里有一行索引指针：缺失则创建、存在则追加、
+  幂等（判据是行尾的 `<!-- idx-managed -->` 标记），`--agents=off` 跳过。这一行把
+  "读索引用 `idx read`、更新要花模型钱、`git status` 里的 `M INDEX.md` 属预期"
+  放进了 agent 宿主自动注入的那个文件——它此前只写在 ARCHITECTURE §2 的布局里，
+  从未实现（PRD T13）。`init` 仍不产生任何 commit（R5）
+
 ## [0.0.1] — 2026-10-15
 
 首个公开版本。核心能力：在项目根维护一份**能自我证明新鲜度**的代码索引（`INDEX.md`），

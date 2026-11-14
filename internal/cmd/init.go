@@ -80,15 +80,18 @@ const (
 // errForeignHook 表示目标位置已有用户自己的钩子。调用方映射成 exit 2。
 var errForeignHook = errors.New("已存在非 idx 安装的 pre-commit 钩子")
 
-// runInit 实现 `idx init [--repo P] [--hook] [--hook=off]` 的接入层（PRD R5、G5）。
+// runInit 实现 `idx init [--repo P] [--hook] [--hook=off] [--agents=off]` 的接入层
+// （PRD R5、G5）。
 //
-// 它做两件事，且**顺序固定**：
+// 它做三件事，且**顺序固定**：
 //
 //	① 把现场探测到的 backend 写实到 `<root>/.idx.toml`（已存在则一个字节都不动）
-//	② 可选地装 / 卸载 pre-commit 钩子
+//	② 保证 `<root>/AGENTS.md` 里有一行索引指针（§2 项目根布局：缺失则创建、
+//	   存在则追加、幂等）
+//	③ 可选地装 / 卸载 pre-commit 钩子
 //
-// 顺序的理由：钩子失败（dir / svn 下没有提交可挂载）不该把接入的第一半吞掉——
-// 用户改用 CI 跑 verify 时，`.idx.toml` 仍然是必需的。
+// 顺序的理由：钩子失败（dir / svn 下没有提交可挂载）不该把前两步吞掉——
+// 用户改用 CI 跑 verify 时，`.idx.toml` 与那行指针仍然是必需的。
 //
 // **不产生任何 commit**（R5，以及 §1 那三行"钩子里再提交"的实测）。
 func runInit(args []string, stdout, stderr io.Writer) int {
@@ -96,10 +99,13 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	repo := fs.String("repo", "", "项目路径（默认当前目录）")
 	// `--hook` 必须是**bool** flag：Go 的 flag 只对 bool 支持"裸 flag 不带值"，
 	// 而命令面写的就是裸的 `--hook`（ARCHITECTURE §1）。`--hook=off` 是同一个
-	// flag 的另一个取值，由 normalizeHookOff 在解析前翻译成下面这个内部 flag。
+	// flag 的另一个取值，由 normalizeOffFlags 在解析前翻译成下面这个内部 flag。
 	hook := fs.Bool("hook", false, "安装 pre-commit 钩子（仅 git）")
 	hookOff := fs.Bool("hook-off", false, "卸载 idx 安装的 pre-commit 钩子（用户写法是 --hook=off）")
-	if err := fs.Parse(normalizeHookOff(args)); err != nil {
+	// 默认开：接入的默认状态应该是"agent 知道索引存在"，而不是"使用者先读过 README"。
+	// `--agents=off` 是给"这个 AGENTS.md 由别的工具托管"的项目留的出口。
+	agents := fs.Bool("agents", true, "维护 AGENTS.md 里的一行索引指针（用户写法 --agents=off 跳过）")
+	if err := fs.Parse(normalizeOffFlags(args)); err != nil {
 		return exitUnknown
 	}
 	install, off, err := hookMode(*hook, *hookOff, wasSet(fs, "hook"), wasSet(fs, "hook-off"))
@@ -124,7 +130,17 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return exitUnknown
 	}
 
-	// ② 钩子（只有显式要求时才动；不带 flag 的 init 只写配置）
+	// ② AGENTS.md 的一行指针（agent 宿主的自动注入通道，见 agentsmd.go）
+	if *agents {
+		if err := ensureAgentsPointer(root, stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUnknown
+		}
+	} else {
+		fmt.Fprintf(stdout, "已跳过 %s（--agents=off）\n", agentsFileName)
+	}
+
+	// ③ 钩子（只有显式要求时才动；不带 flag 的 init 只写配置与指针）
 	switch {
 	case install:
 		return installHook(context.Background(), root, determined, stdout, stderr)
@@ -135,22 +151,26 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// normalizeHookOff 把 `--hook=off`（命令面 §1 的写法）翻译成内部 flag `--hook-off`。
+// normalizeOffFlags 把命令面里 `--hook=off` / `--agents=off`（ARCHITECTURE §1 的写法）
+// 翻译成 flag 包能解析的形态。
 //
-// 为什么要在解析前翻译：Go 的 flag 包里 `--hook` 只能是 bool（裸 flag）或需要值，
-// 不能两者兼是。而命令面同时要求"裸 `--hook`"与"`--hook=off`"两种形态。
-// 这是**唯一**接受 `=` 取值的入口，翻译表只有 `off` 一个值。
+// 为什么要在解析前翻译：Go 的 flag 包里 bool flag 只认 `true`/`false`，而命令面
+// 写的是 `off`；同时 `--hook` 还必须是 bool（裸 flag 不带值）。翻译表只有 `off`
+// 一个值，两个 flag 各一条。
 //
 // 其余取值（`--hook=disable` 这类拼错）不在这里拦：让 flag 包按它的规则报
 // "bool flag 不接受值"，比我们自己猜用户想干什么更安全。
-func normalizeHookOff(args []string) []string {
+func normalizeOffFlags(args []string) []string {
 	out := make([]string, 0, len(args))
 	for _, a := range args {
-		if a == "--hook=off" || a == "-hook=off" {
+		switch a {
+		case "--hook=off", "-hook=off":
 			out = append(out, "--hook-off")
-			continue
+		case "--agents=off", "-agents=off":
+			out = append(out, "--agents=false")
+		default:
+			out = append(out, a)
 		}
-		out = append(out, a)
 	}
 	return out
 }
