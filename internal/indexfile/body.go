@@ -18,7 +18,7 @@ import (
 // 逐字节相同（D21 的降级路径只有一种形状）。
 type Body struct {
 	F          string // 不含 "F: " / "F!: " 前缀
-	FTruncated bool   // true → 写 "F!:"（G3 第 2 步截断过，§4.2）
+	FTruncated bool   // true → 写 "F!:"（超过硬上限 100 被按子句边界截断，§4.2）
 	R          string // 不含 "R: "；如 "src/a.go, src/b.go, [[src/c.go]]"
 	A          string // 不含 "A: "
 	S          []SLine

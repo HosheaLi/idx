@@ -21,7 +21,7 @@ type SItem struct {
 // Item 是可以写进 INDEX.md 的一条条目正文。
 type Item struct {
 	F          string  // 空 = 生成失败（调用方必须据此不写标记）
-	FTruncated bool    // true → 写 "F!:"（G3 第 2 步或长度截断）
+	FTruncated bool    // true → 写 "F!:"（超过硬上限被按子句边界截断，见 truncateF）
 	S          []SItem // 已过闸门的约束（Retained 在前、模型新产出在后）
 }
 

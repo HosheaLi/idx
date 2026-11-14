@@ -56,7 +56,7 @@ const (
 
 // Width 返回按显示宽度算的长度：CJK 及全角标点算 2，其余算 1（§6）。
 //
-// 判据的用途是 §5.3 的长度预算与 D22 的两个数字（>40 重写、>55 截断）：
+// 判据的用途是 §5.3 的长度预算与 M5 的 P9（硬上限 100，>100 才截断）：
 // 若按字符数算，"40 字"会被理解成 40 个字符，而那正是 §10.2 判定为
 // "可复现的 prompt 缺陷"的那处误读。
 //
@@ -64,7 +64,7 @@ const (
 // emoji 算 1（终端里通常占 2）、组合字符不折叠（`e\u0301` 算 2 而非 1）。
 //
 // ponytail: 不做 EAW 表与 emoji 双宽，上限 = 手写区块判界；
-// 升级时机 = 出现真实条目因 emoji/组合字符被判错长度（>40 误触发重写）的实测案例。
+// 升级时机 = 出现真实条目因 emoji/组合字符被判错长度（>100 误判成需要截断）的实测案例。
 func Width(s string) int {
 	w := 0
 	for _, r := range s {
@@ -103,7 +103,7 @@ func isWide(r rune) bool {
 
 // truncateWidth 把 s 截断到显示宽度不超过 limit，返回截断结果与是否发生了截断。
 //
-// 按 **rune** 走而不是按字节：D22 的"截断至 ≤40"必须是合法的 UTF-8 前缀，
+// 按 **rune** 走而不是按字节：截断结果必须是合法的 UTF-8 前缀，
 // `s[:n]` 会把一个汉字劈成两半——那会写出一个既非原文、也无法解释的条目。
 // 一个字符只要装不下就整体丢弃，不做"塞半个"。
 func truncateWidth(s string, limit int) (string, bool) {
@@ -123,4 +123,46 @@ func truncateWidth(s string, limit int) (string, bool) {
 		b.WriteRune(r)
 	}
 	return b.String(), true
+}
+
+// clauseCut 是截断时允许**落点**的子句边界（全角与半角都认）。
+//
+// 落在这里而不是任意字符上，是为了让截断结果读起来是"一句话说完了"而不是
+// "说到一半断了"——M5 的 P9 的全部目的就在这一行。
+//
+// 刻意**不含** `)` `）` `.` `:`：前两个会切出不配对的括号，后两个会切进
+// `internal.entry` / `a:b` 这类标识符的中间。
+const clauseCut = "，,。；;、 "
+
+// clauseTrim 是落点之前要剥掉的尾字符（不含空格：空白由 TrimSpace 收拾）。
+const clauseTrim = "，,。；;、"
+
+// truncateAtClause 把 s 截到显示宽度 ≤ limit，并尽量落在**最后一个子句边界**上。
+//
+// 三条规则（顺序即优先级）：
+//  1. 先按宽度取合法前缀（truncateWidth，rune 安全）；
+//  2. 前缀里最后一个边界若落在**半程之后**（≥ limit/2），截到它之前并剥掉
+//     结尾的分隔符——切掉大半句只剩关键词，与"半句"是同一种损失；
+//  3. 没有边界、或边界太靠前 → 退回按宽度截断（宁可断在字上，也不丢内容）。
+//
+// 返回的 bool 与 truncateWidth 同义：是否发生了截断（s 本身超限时恒为 true）。
+func truncateAtClause(s string, limit int) (string, bool) {
+	prefix, truncated := truncateWidth(s, limit)
+	if !truncated {
+		return s, false
+	}
+	cut := -1
+	for i, r := range prefix {
+		if strings.ContainsRune(clauseCut, r) {
+			cut = i // 记住**最后**一个边界
+		}
+	}
+	// 裁完仍须 ≥ limit/2：前导标点（`，，甲甲…`）或长串分隔符（`甲，，，…`）会让
+	// TrimRight 把结果削得比半程还短，那种情况宁可断在字上也不交出一根关键词。
+	if cut > 0 {
+		if head := strings.TrimSpace(strings.TrimRight(prefix[:cut], clauseTrim)); Width(head) >= limit/2 {
+			return head, true
+		}
+	}
+	return prefix, true
 }

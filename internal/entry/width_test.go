@@ -112,3 +112,94 @@ func TestWidth_Additive(t *testing.T) {
 		t.Fatalf("逐字符相加 %d ≠ 整串 %d", total, got)
 	}
 }
+
+// TestTruncateAtClause 钉住 M5 的 P9 的截断落点规则：宽度超限时**截在最后一个
+// 子句边界上**，而不是随便断在某个字上（"半句"正是 P9 要消灭的东西）。
+//
+// 三个期望值都是手算的（CJK=2、全角标点=2、ASCII=1）：
+//   - 例子 1：20 甲(40) + ，(2) + 20 乙(40) + ，(2) + 8 丙(16) = 100 是合法前缀；
+//     最后一个边界在第二个 `，` 上（宽度 82 ≥ 100/2）→ 截到它之前
+//   - 例子 2：边界只在宽度 2 处（< 100/2）→ 太靠前，退回按宽度截断
+//   - 例子 3：整段没有边界 → 按宽度截断（且不得劈坏 UTF-8）
+func TestTruncateAtClause(t *testing.T) {
+	cases := []struct {
+		name      string
+		in        string
+		limit     int
+		want      string
+		wantTrunc bool
+		why       string
+	}{
+		{
+			name:      "落点取最后一个子句边界并剥掉结尾分隔符",
+			in:        strings.Repeat("甲", 20) + "，" + strings.Repeat("乙", 20) + "，" + strings.Repeat("丙", 30),
+			limit:     100,
+			want:      strings.Repeat("甲", 20) + "，" + strings.Repeat("乙", 20),
+			wantTrunc: true,
+			why:       "第二个 `，` 在宽度 82（≥ 50）→ 截到它之前，结尾不留分隔符",
+		},
+		{
+			name:      "边界太靠前 → 退回按宽度截断",
+			in:        "短，" + strings.Repeat("甲", 50),
+			limit:     100,
+			want:      "短，" + strings.Repeat("甲", 48),
+			wantTrunc: true,
+			why:       "唯一的 `，` 在宽度 2（< 50）：为它丢 96 个宽度不值得；宽度 4 + 48×2 = 100",
+		},
+		{
+			name:      "没有边界 → 按宽度截断",
+			in:        strings.Repeat("甲", 60),
+			limit:     100,
+			want:      strings.Repeat("甲", 50),
+			wantTrunc: true,
+			why:       "纯汉字无标点：50 个汉字 = 宽度 100，是合法 UTF-8 前缀",
+		},
+		{
+			name:      "括号内的逗号是落点，但结果必须括号闭合",
+			in:        strings.Repeat("甲", 30) + "（foo），" + strings.Repeat("乙", 30),
+			limit:     100,
+			want:      strings.Repeat("甲", 30) + "（foo）",
+			wantTrunc: true,
+			why:       "宽度 60+2+3+2=67 处的 `，` 是落点；`）` 不在切点集里，所以括号不会被切掉一半",
+		},
+		{
+			name:      "前导标点让裁完结果变空 → 回退按宽度截断",
+			in:        strings.Repeat("，", 3) + strings.Repeat("甲", 60),
+			limit:     100,
+			want:      strings.Repeat("，", 3) + strings.Repeat("甲", 47),
+			wantTrunc: true,
+			why:       "最后一个切点在宽度 6，裁到它之前再剥分隔符就成了空串（< 50）→ 退回按宽度截断",
+		},
+		{
+			name:      "长串分隔符把结果削到半程以下 → 回退按宽度截断",
+			in:        "甲" + strings.Repeat("，", 30) + strings.Repeat("乙", 40),
+			limit:     100,
+			want:      "甲" + strings.Repeat("，", 30) + strings.Repeat("乙", 19),
+			wantTrunc: true,
+			why:       "裁到最后一个 `，` 之前只剩 `甲`（宽度 2 < 50）→ 不交出一根关键词，退回按宽度截断",
+		},
+		{
+			name:      "未超限 → 原样返回",
+			in:        "甲" + strings.Repeat("，", 3),
+			limit:     100,
+			want:      "甲" + strings.Repeat("，", 3),
+			wantTrunc: false,
+			why:       "宽度 8 ≤ 100，不做任何改动（幂等的前提）",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, truncated := truncateAtClause(tc.in, tc.limit)
+			if got != tc.want || truncated != tc.wantTrunc {
+				t.Fatalf("truncateAtClause() = (%q, %v)，want (%q, %v)（%s）",
+					got, truncated, tc.want, tc.wantTrunc, tc.why)
+			}
+			if Width(got) > tc.limit {
+				t.Fatalf("结果宽度 %d > limit %d", Width(got), tc.limit)
+			}
+			if !strings.HasPrefix(tc.in, got) {
+				t.Fatalf("结果 %q 不是原文前缀", got)
+			}
+		})
+	}
+}

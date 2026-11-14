@@ -347,8 +347,10 @@ func TestMainType_TopLevelMeansNoIndent(t *testing.T) {
 	}
 }
 
-// TestTruncateWidth 钉住 D22 的"截断至 ≤40"与 G3 第 2 步的"截断至首个 `、` 前"。
+// TestTruncateWidth 钉住 truncateWidth 这个**底层原语**：按显示宽度截出合法 UTF-8 前缀。
 //
+// 它是 truncateAtClause 的第一层（子句边界落点建在它上面），所以期望值只测
+// "宽度上限"本身，不测落点策略——落点由 TestTruncateAtClause 钉住。
 // helper 的期望值全部是手算的字面量（每个汉字 2、ASCII 1）。
 func TestTruncateWidth(t *testing.T) {
 	cases := []struct {

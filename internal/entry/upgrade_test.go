@@ -9,10 +9,11 @@ import (
 )
 
 // 本文件钉住冻结文档 §3.1 的 Upgrade 语义：三条闸门 + 两条格式约束 + 三步升级，
-// 以及 D22（F 的 40/55）与 D23（S 的条数 / 长度）的落地。
+// 以及 M5 的 P9（F 的硬上限 100，取代 D22 的 40/55）与 D23（S 的条数 / 长度）的落地。
 //
 // 期望值来源（每条测试注释里再写一遍）：
-//   - 40 / 55 / 60 / 2 这四个数字来自 ARCHITECTURE §6 末的两条格式约束 + D22/D23 的决策表
+//   - 100（F 硬上限）/ 100（S 闸门）/ 2（S 条数）来自 ARCHITECTURE §6 末的两条格式约束
+//     + D23 + M5 的 P2/P9；40 与 60 分别是 prompt 里的目标，不是代码判据
 //   - 每个字符串的显示宽度都是**手数**的（ASCII=1、CJK=2），注释里给出算式
 //   - 闸门名取值来自 D23 的固定列表 `G1 G2 G3 S3:长度 S4:条数 F3:非中文`
 
@@ -53,7 +54,7 @@ var alpha, beta, gamma = 1, 2, 3
 
 // 两个 F 夹具与一个自校验助手。
 //
-// 长度判据（D22 的 40 / 55）必须在**含 CJK** 的 F 上测：G3 同时要求"含 CJK"，
+// 长度判据（M5 的 P9 硬上限 100）必须在**含 CJK** 的 F 上测：G3 同时要求"含 CJK"，
 // 一段纯 ASCII 的 F 会先被 G3 判违规（非中文），长度那一支根本走不到。
 // 所以夹具一律用"若干个汉字 + 若干 ASCII"拼出**精确**的显示宽度，
 // 并用 cjkASCII 在构造时自校验——手算错了就是测试夹具的错，不是实现的错。
@@ -74,25 +75,27 @@ func cjkASCII(want int) string {
 	return s
 }
 
-// fOK 是显示宽度恰好 40 的合法 F（20 个汉字），压 D22 的"上限"。
+// fOK 是显示宽度恰好 40 的合法 F（20 个汉字），压 prompt 里的目标值。
 var fOK = cjkASCII(40)
 
-// fTol 是显示宽度恰好 55 的合法 F（20 个汉字 = 40 + 15 个 ASCII），压容忍带上沿。
+// fTol 是显示宽度恰好 55 的合法 F（20 个汉字 = 40 + 15 个 ASCII）。
+// 旧口径里它压容忍带的上沿；P9 之后它只是正常区间里的一个点。
 var fTol = cjkASCII(55)
 
-// fOver 是显示宽度 56 的合法 F，刚过容忍上限。
-var fOver = cjkASCII(56)
+// fCap 是显示宽度恰好 100 的合法 F，压硬上限（>100 才重写/截断）。
+var fCap = cjkASCII(100)
 
-// TestF_LengthBudget 钉住 D22 的两个数字：>40 重写一次；重写后 >55 截断并置
-// FTruncated；**40–55 之间不截断**。
+// TestF_LengthBudget 钉住 M5 的 P9（取代 D22 的 40/55）：**41–100 一律不重写**，
+// 只有 >100 才触发一次带反馈重写、仍 >100 才按子句边界截断并置 FTruncated。
 //
-// 依据：D22"判据：显示宽度 >40 → 带失败反馈重写一次（attempt=2）；
-// 重写后 >55 → 截断至 ≤40 并在条目里写 F!:"与"超 40 但 ≤55 不截断"。
+// 依据：本仓库 183 条 F 的非 F! 中位宽度 47（P01 44），旧口径（>40 即重写）让 83% 的文件
+// 各多烧一次计费请求；旧口径在 >55 时还截到 40，把 14–34% 的 F 切成半句。
 func TestF_LengthBudget(t *testing.T) {
 	cases := []struct {
 		name         string
 		draft        Draft
 		rewrites     []Draft
+		noRW         bool
 		wantF        string
 		wantTrunc    bool
 		wantRewrites int
@@ -103,60 +106,51 @@ func TestF_LengthBudget(t *testing.T) {
 			draft:        Draft{F: fOK},
 			wantF:        fOK,
 			wantRewrites: 0,
-			why:          "20 个汉字 ×2 = 宽度 40，不在 >40 里（边界）",
+			why:          "20 个汉字 ×2 = 宽度 40；40 只是 prompt 里的目标，不再是代码判据",
 		},
 		{
-			name:         "41 → 重写一次，重写结果合法即采用",
+			name:         "41 → 不重写，原样接受（旧口径会重写）",
 			draft:        Draft{F: fOK + ascChar},
-			rewrites:     []Draft{{F: "职责已压缩"}},
-			wantF:        "职责已压缩",
-			wantRewrites: 1,
-			why:          "宽度 41 > 40 → attempt=2；新值宽度 10 ≤ 40 → 采用",
+			wantF:        fOK + ascChar,
+			wantRewrites: 0,
+			why:          "宽度 41 ≤ 100：模型自然产出的常态，重写既改不短也买不回东西",
 		},
 		{
-			name:         "41 重写后仍 41 → 不截断（40–55 容忍带，D22）",
-			draft:        Draft{F: fOK + ascChar},
-			rewrites:     []Draft{{F: fOK + "b"}},
-			wantF:        fOK + "b",
-			wantRewrites: 1,
-			why:          "宽度 41 ≤ 55 → **不截断**，只为那点英文技术名词剁掉标识符得不偿失（D22）",
-		},
-		{
-			name:         "55 → 恰好在上限上，不截断",
+			name:         "55 → 不重写（旧口径的容忍上沿现在是正常区间）",
 			draft:        Draft{F: fTol},
 			wantF:        fTol,
 			wantRewrites: 0,
-			why:          "20 个汉字(40) + 15 个 ASCII(15) = 宽度 55，不满足 >55（边界）",
+			why:          "宽度 55 ≤ 100",
 		},
 		{
-			name:         "56 → 截断至 ≤40 并置 FTruncated",
-			draft:        Draft{F: fOver},
-			wantF:        cjkASCII(40),
-			wantTrunc:    true,
+			name:         "100 → 恰好在上限上，不重写",
+			draft:        Draft{F: fCap},
+			wantF:        fCap,
 			wantRewrites: 0,
-			why:          "宽度 56 > 55 → 截断至 ≤40（20 个汉字）并写 F!:",
+			why:          "宽度 100 不满足 >100（边界）",
 		},
 		{
-			name:         "56 重写后 60 → 仍截断至 ≤40",
-			draft:        Draft{F: fOver},
-			rewrites:     []Draft{{F: cjkASCII(60)}},
-			wantF:        cjkASCII(40),
+			name:         "101 → 重写一次，重写结果合法即采用",
+			draft:        Draft{F: fCap + ascChar},
+			rewrites:     []Draft{{F: "职责已压缩"}},
+			wantF:        "职责已压缩",
+			wantRewrites: 1,
+			why:          "宽度 101 > 100 → attempt=2；新值宽度 10 ≤ 100 → 采用",
+		},
+		{
+			name:         "101 重写后仍 120 → 截到 ≤100 并置 FTruncated",
+			draft:        Draft{F: fCap + ascChar},
+			rewrites:     []Draft{{F: cjkASCII(120)}},
+			wantF:        cjkASCII(100),
 			wantTrunc:    true,
 			wantRewrites: 1,
-			why:          "重写后 60 > 55 → 截断至 40（D22 第 2 步）",
+			why:          "重写后 120 > 100 → 按宽度截到 ≤100；纯汉字没有子句边界 → 走宽度回退",
 		},
 		{
-			name:         "重写结果短于首次 → 直接用新值",
-			draft:        Draft{F: fOver},
-			rewrites:     []Draft{{F: "短的职责"}},
-			wantF:        "短的职责",
-			wantRewrites: 1,
-			why:          "宽度 8 ≤ 40，不截断",
-		},
-		{
-			name:         "无 Rewriter 而超 55 → 直接截断，不报错",
-			draft:        Draft{F: fOver},
-			wantF:        cjkASCII(40),
+			name:         "无 Rewriter 而超 100 → 直接截断，不报错",
+			draft:        Draft{F: cjkASCII(120)},
+			noRW:         true,
+			wantF:        cjkASCII(100),
 			wantTrunc:    true,
 			wantRewrites: 0,
 			why:          "降级但可用：F! 是'给不确定性一个语法位置'（§4.2），不触发重试",
@@ -164,9 +158,10 @@ func TestF_LengthBudget(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var rw Rewriter
 			stub := &stubRewriter{drafts: tc.rewrites}
-			if tc.wantRewrites > 0 {
+			var rw Rewriter
+			if !tc.noRW {
+				// 恒传 stub：否则"没有重写"这条断言会因为 rw 为 nil 而恒真。
 				rw = stub
 			}
 			it, vetos, err := Upgrade(t.Context(), rw, Input{Path: "a.go", Draft: tc.draft})
@@ -187,19 +182,19 @@ func TestF_LengthBudget(t *testing.T) {
 	}
 }
 
-// TestF_TruncationIsValidPrefix 钉住"截断至 ≤40"是**合法 UTF-8 前缀**：
+// TestF_TruncationIsValidPrefix 钉住"截断至 ≤100"是**合法 UTF-8 前缀**：
 // 按字节切会把一个汉字劈成两半。
 func TestF_TruncationIsValidPrefix(t *testing.T) {
-	orig := strings.Repeat("甲", 30) // 宽度 60 > 55
+	orig := strings.Repeat("甲", 60) // 宽度 120 > 100
 	it, _, err := Upgrade(t.Context(), nil, Input{Path: "a.go", Draft: Draft{F: orig}})
 	if err != nil {
 		t.Fatalf("Upgrade 报错：%v", err)
 	}
 	if !it.FTruncated {
-		t.Fatal("宽度 60 > 55，应置 FTruncated")
+		t.Fatal("宽度 120 > 100，应置 FTruncated")
 	}
-	if Width(it.F) > 40 {
-		t.Fatalf("截断后宽度 %d > 40", Width(it.F))
+	if Width(it.F) > 100 {
+		t.Fatalf("截断后宽度 %d > 100", Width(it.F))
 	}
 	if !strings.HasPrefix(orig, it.F) {
 		t.Fatalf("截断结果 %q 不是原文的前缀", it.F)
@@ -219,11 +214,42 @@ func utf8Valid(s string) bool {
 	return true
 }
 
-// TestG3_ThreeStepUpgrade 钉住 §6 G3 的三步升级。
+// TestF_TruncationAtClauseThroughUpgrade 钉住 truncateF → truncateAtClause 的**接线**：
+// 超硬上限的 F 截断后必须落在子句边界上（而不仅是被截到宽度 ≤100）。
 //
-// 每一步的终点都必须明确（§6 原文），本表逐条钉住：
+// 夹具：20 甲(40) + ，(2) + 20 乙(40) + ，(2) + 30 丙(60) = 宽度 144 > 100。
+// 合法前缀是前 100 宽（20 甲，20 乙，8 丙），其中最后一个子句边界在宽度 82
+// （≥ 100/2）→ 截到第二个 `，` 之前 = `20 甲，20 乙`（宽度 82），结尾不留分隔符。
+func TestF_TruncationAtClauseThroughUpgrade(t *testing.T) {
+	f := strings.Repeat("甲", 20) + "，" + strings.Repeat("乙", 20) + "，" + strings.Repeat("丙", 30)
+	want := strings.Repeat("甲", 20) + "，" + strings.Repeat("乙", 20)
+	if got := Width(f); got != 144 {
+		t.Fatalf("夹具宽度算错：%d，want 144", got)
+	}
+	it, _, err := Upgrade(t.Context(), nil, Input{Path: "a.go", Draft: Draft{F: f}})
+	if err != nil {
+		t.Fatalf("Upgrade 报错：%v", err)
+	}
+	if !it.FTruncated {
+		t.Fatal("宽度 144 > 100，应置 FTruncated")
+	}
+	if it.F != want {
+		t.Fatalf("F = %q，want %q（应截在第二个 `，` 之前）", it.F, want)
+	}
+	if got := Width(it.F); got != 82 {
+		t.Fatalf("截断结果宽度 %d，want 82", got)
+	}
+	if strings.HasSuffix(it.F, "，") {
+		t.Fatalf("截断结果不应以分隔符结尾：%q", it.F)
+	}
+}
+
+// TestG3_ThreeStepUpgrade 钉住 §6 G3 的三步升级（第 2 步按 M5 的 P9 改过）。
+//
+// 每一步的终点都必须明确（§6 原文 + P9 修订），本表逐条钉住：
 //  1. 带失败反馈重写一次（attempt=2）→ 重写合法则采用
-//  2. 再不过且原因是"顿号 ≥2" → 截断至首个 `、` 前并置 FTruncated
+//  2. 再不过且原因是"顿号 ≥2" → **接受原文**（P9：不再截到首个 `、` 前；
+//     截在那里等于把 `甲、乙、丙` 变成 `甲`，与"F 只有一半"是同一类损失）
 //  3. 再不过且原因是"非中文" → 整个 F 作废（Veto{F3:非中文} + error）
 func TestG3_ThreeStepUpgrade(t *testing.T) {
 	cases := []struct {
@@ -252,12 +278,11 @@ func TestG3_ThreeStepUpgrade(t *testing.T) {
 			why:      "首次顿号 2 处 → attempt=2；重写值顿号 0、含 CJK → 采用",
 		},
 		{
-			name:      "顿号 ≥2 且重写仍有顿号 → 截断至首个顿号前",
-			draft:     Draft{F: "甲、乙、丙"},
-			rewrites:  []Draft{{F: "甲、乙、丙"}},
-			wantF:     "甲",
-			wantTrunc: true,
-			why:       "G3 第 2 步：截断至首个 `、` 前（`甲、乙、丙` → `甲`），置 FTruncated",
+			name:     "顿号 ≥2 且重写仍有顿号 → 接受原文（P9 不再截断）",
+			draft:    Draft{F: "甲、乙、丙"},
+			rewrites: []Draft{{F: "甲、乙、丙"}},
+			wantF:    "甲、乙、丙",
+			why:      "P9：枚举只触发重写，不再砍成 `甲`——完整但略像清单，好过半句话",
 		},
 		{
 			name:     "全英文（无 CJK）→ 重写一次，成功则采用",
@@ -273,7 +298,7 @@ func TestG3_ThreeStepUpgrade(t *testing.T) {
 			wantF:    "",
 			wantVeto: "F3:非中文",
 			wantErr:  true,
-			why:      "§6 第 3 步：非中文且没有顿号可截 → 丢弃整个 F，不写标记，exit 3",
+			why:      "§6 第 3 步：非中文 → 丢弃整个 F，不写标记，exit 3",
 		},
 		{
 			name:     "无 Rewriter 且全英文 → 直接作废",
@@ -293,12 +318,11 @@ func TestG3_ThreeStepUpgrade(t *testing.T) {
 			why:      "重写失败不许吞：F 不可用的结论不变，error 里同时带上重写失败原因",
 		},
 		{
-			name:      "顿号+重写报错 → 仍可截断降级（顿号给了出口）",
-			draft:     Draft{F: "甲、乙、丙"},
-			rewrites:  nil,
-			wantF:     "甲",
-			wantTrunc: true,
-			why:       "§6 第 2 步：顿号 ≥2 时可截——重写失败不该把可降级的情形变成整文件失败",
+			name:     "顿号 + 重写报错 → 接受原文（整文件不失败）",
+			draft:    Draft{F: "甲、乙、丙"},
+			rewrites: nil,
+			wantF:    "甲、乙、丙",
+			why:      "P9：重写失败不许把「可接受的内容」变成整文件失败；原值宽度 10 ≤ 100 即用",
 		},
 		{
 			name:     "Rewrite 报错且无法截断 → 作废（重写失败不吞）",
@@ -320,12 +344,11 @@ func TestG3_ThreeStepUpgrade(t *testing.T) {
 				"此例旧值本身不可用，所以终态仍是作废",
 		},
 		{
-			name:      "顿号 + 重写返回空 F → 仍截断降级",
-			draft:     Draft{F: "甲、乙、丙"},
-			rewrites:  []Draft{{F: ""}},
-			wantF:     "甲",
-			wantTrunc: true,
-			why:       "空重写结果不改变'顿号可截'这条出口：降级路径必须与原值无关地成立",
+			name:     "顿号 + 重写返回空 F → 接受原文",
+			draft:    Draft{F: "甲、乙、丙"},
+			rewrites: []Draft{{F: ""}},
+			wantF:    "甲、乙、丙",
+			why:      "空重写结果不改变「原值可用」这条出口：降级路径必须与原值无关地成立",
 		},
 		{
 			name:     "空 F → 作废（F 缺失或为空是整文件失败那一类）",
@@ -378,7 +401,7 @@ func TestG3_RewriteFeedbackNonEmpty(t *testing.T) {
 		draft Draft
 	}{
 		{"顿号枚举", Draft{F: "甲、乙、丙"}},
-		{"超长", Draft{F: fOver}},
+		{"超长", Draft{F: cjkASCII(120)}},
 		{"非中文", Draft{F: "english description without cjk"}},
 	}
 	for _, tc := range cases {
@@ -444,7 +467,8 @@ func TestUpgrade_S4Count(t *testing.T) {
 //     花在"把 72 宽的约束改短"上，且改完仍超）。
 //
 // prompt 里仍然请模型按 60 写（那是目标，见 modelfile/prompt.go）：闸门放宽
-// 不等于撤掉质量压力，"判据 60 / 容忍 100"与 F 的 40/55 是同一形状（D22 先例）。
+// 不等于撤掉质量压力，"目标 60 / 闸门 100"与 F 的"目标 40 / 硬上限 100"是同一形状
+// （M5 的 P2 与 P9）。
 func TestUpgrade_S3Length(t *testing.T) {
 	src := []byte(srcGates)
 	mid := strings.Repeat("a", 65)   // 65 + 7（" " + "@alpha"）= 宽度 72
@@ -892,13 +916,12 @@ func TestUpgrade_TooManyRetained(t *testing.T) {
 }
 
 // TestUpgrade_TruncationKeepsCJK 钉住截断不会把 F 弄成空或丢掉 CJK：
-// "截断至 ≤40" 必须落在汉字边界上（按 rune 切），而 F 的可用性判据正是"含 CJK"。
+// 截断必须落在 rune 边界上（按 rune 切），而 F 的可用性判据正是"含 CJK"。
 //
-// 它同时是一条**反向证据**：resolveF 里"截断后为空"那条防线在当前判据下不可达
-// （任何 rune 宽度 ≤2，不可能第一个字符就装不进 40），所以这里不伪造一个
-// 假场景去凑覆盖，而是断言真实方向的性质。
+// 它同时说明了 trim 层为什么**不需要**"截断后为空"的防线：下限由 truncateAtClause
+// 自己保证（落点裁完仍须 ≥ limit/2，否则退回按宽度截断），所以这里断言的是真实方向。
 func TestUpgrade_TruncationKeepsCJK(t *testing.T) {
-	it, _, err := Upgrade(t.Context(), nil, Input{Path: "a.go", Draft: Draft{F: cjkASCII(56)}})
+	it, _, err := Upgrade(t.Context(), nil, Input{Path: "a.go", Draft: Draft{F: cjkASCII(120)}})
 	if err != nil {
 		t.Fatalf("Upgrade 报错：%v", err)
 	}
@@ -908,8 +931,8 @@ func TestUpgrade_TruncationKeepsCJK(t *testing.T) {
 	if !hasCJK(it.F) {
 		t.Fatalf("截断结果 %q 丢了 CJK", it.F)
 	}
-	if Width(it.F) > 40 {
-		t.Fatalf("截断结果宽度 %d > 40", Width(it.F))
+	if Width(it.F) > 100 {
+		t.Fatalf("截断结果宽度 %d > 100", Width(it.F))
 	}
 }
 

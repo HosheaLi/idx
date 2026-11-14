@@ -51,5 +51,6 @@
 | `bench_cloud.py` / `cloud_results.json` | 云端 flash 基准与稳定性 |
 | `determinism.py` | 思考模式与确定性 |
 | `flen_sweep.py` / `flen_results.json` | `F` 长度上限的边际信息密度曲线 |
+| `idx_tokens.py` | `INDEX.md` 的按字段 token 账与 `F` 长度账（[METRICS §4.1.2](../METRICS.md) 的数字来自它；需要 `pip install tokenizers`） |
 | `real_scan.py` / `real_results.json` | 真实工程（RepoC）的全部实测。**JSON 由脚本产出，不是手写** |
 | `real_scan.py <mode>` | `scan` 覆盖集合 / `vendor` L0-L2 分层 / `status` 端到端计时 / `build` 建临时 git 仓库 / `gitbench` 谓词+克隆+gc |

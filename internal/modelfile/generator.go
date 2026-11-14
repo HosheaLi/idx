@@ -32,8 +32,9 @@ type GenInput struct {
 }
 
 // maxOutputTokens 是 max_tokens 的固定值。取实测基准脚本
-// （docs/research/proto/bench_cloud.py）的 700：F ≤40 显示宽度 + S ≤2×60，
-// 正常输出只有两三百字节，700 是"够用且能拦住失控输出"的量级。
+// （docs/research/proto/bench_cloud.py）的 700：F 目标 40 显示宽度（硬上限 100）+
+// S ≤2×60，正常输出只有两三百字节，700 是"够用且能拦住失控输出"的量级。
+// 硬上限从 40 抬到 100（M5 的 P9）不改这个量级——最长的合法产物仍远小于 700。
 // 不给它做配置项——它没有按项目变化的理由（§5.2 的"必须写死的参数"是同一判据）。
 const maxOutputTokens = 700
 

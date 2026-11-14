@@ -9,31 +9,26 @@ import (
 
 // 两条格式约束的数字与两条闸门列的取值，全部**逐字来自规格**：
 //
-//   - maxFWidth=40 / maxFTolerated=55：ARCHITECTURE §6 末"`F` ≤40 字（显示宽度）…
-//     但预算按 55 字算" + D22（40 是判据、55 是容忍上限，40×1.375）
-//   - maxSLineWidth / maxSItems：§6 末"`S` ≤2 条、每条 ≤60 字" + D23
+//   - maxFWidth=100：M5 的 P9（2026-11-14）取代了 D22 的 40/55。prompt 里仍请模型
+//     按 **40 显示宽度**写（**目标**，质量压力，见 modelfile/prompt.go），代码只设
+//     **硬上限 100**：>100 才触发一次带反馈重写，仍 >100 才按**子句边界**截断。
+//     旧口径把 40 当判据、55 当容忍上限，却在超 55 时截到 40——两刀都切在句子
+//     中间，实测 14–34% 的 F 被切成半句，同时 73–83% 的文件为一个宽度超 40
+//     各多烧一次计费请求（重写又改不短）。这与 S 的 60/100 是同一形状。
+//   - maxSLineWidth / maxSItems：§6 末"`S` ≤2 条、每条 ≤60 字" + D23 + M5 的 P2。
 //
 // 它们是**判据**不是偏好：改一个数字就是改规格，且会有测试立刻现形。
-//
-// M5 的 P2（2026-10-15）把 S 的长度改成**两级**（与 F 的 40/55 同一形状）：
-//
-//	prompt 里仍请模型按 **60** 写   ← 目标（质量压力），见 modelfile/prompt.go
-//	闸门在 **100** 才丢弃该条        ← 容忍上限（本常量）
-//
-// 改之前 60 同时是"触发一次重写"的判据：真机实测模型自然产出**中位 72**，
-// 于是 360/503 条 S 被打回，而**每次打回都是一次真实计费调用**——RepoA 上
-// 392 个文件烧掉 787 次请求，其中约 393 次花在"把 72 宽的约束改短"上，
-// 而重写几乎不改长度（实测 attempt=2 仍大量落在 61–124）。
-// S 超长是"内容丰富"，不是"格式错了"，反馈修不好它。
 const (
-	maxFWidth     = 40  // F 的显示宽度判据：>40 触发一次带反馈重写（D22）
-	maxFTolerated = 55  // F 的容忍上限：重写后仍 >55 才截断（D22）
+	maxFWidth     = 100 // F 的显示宽度硬上限：>100 触发唯一一次重写，仍 >100 才按子句截断
+	fTargetWidth  = 40  // prompt 里的目标值，只用于失败反馈文案（与 modelfile/promptBase 的 40 同步）
 	maxSLineWidth = 100 // 单条 S 行（含锚点）的显示宽度**闸门**上界（D23 + M5 的 P2）
 	maxSItems     = 2   // S 的条数上界（§6 末 + D23）
 )
 
-// 顿号是 G3 唯一的机械判据：§6 判"`、` 出现 < 2 次"，而"是否可截"
-// 取决于**有没有**顿号可截（§6 的三步升级第 2/3 步）。
+// 顿号是 G3 唯一的机械判据：§6 判"`、` 出现 < 2 次"。
+//
+// M5 的 P9 之后它**只触发重写、不再触发截断**：截在第一个顿号上等于把
+// `甲、乙、丙` 变成 `甲`，与"F 只有一半"是同一类信息损失（见 truncateF）。
 const enumerationMark = "、" // U+3001，中文顿号
 
 // Input 是一次升级的全部输入。
@@ -180,25 +175,25 @@ func containsLine(seen []string, line string) bool {
 	return false
 }
 
-// resolveF 处理 §6 G3 的三步升级与 D22 的两个长度数字，返回最终可用的 F。
+// resolveF 处理 §6 G3 的三步升级与 M5 的 P9（硬上限 100），返回最终可用的 F。
 //
-// 三步的终点都明确（§6 原文）：
+// 三步的终点都明确（§6 原文 + P9 修订）：
 //  1. 带失败反馈重写一次（attempt=2）；
-//  2. 再不过且原因是"顿号 ≥2" → 截断至首个 `、` 前，置 FTruncated；
+//  2. 再不过且原因是"顿号 ≥2" → **接受原文**（P9：不再截断，截在顿号上是信息损失）；
 //  3. 再不过且原因是"非中文" → 整个 F 作废（Veto{F3:非中文} + error）。
 //
-// D22 的两个数字与 G3 是**两条独立判据**，一次重写同时服务于它们：
-// >40 或 顿号≥2 或 无 CJK 任一成立就触发 attempt=2；重写后 >55 才截断，
-// 40–55 之间不截断（为那段英文技术名词剁掉标识符得不偿失）。
+// 长度与 G3 是**两条独立判据**，一次重写同时服务于它们：
+// >100 或 顿号≥2 或 无 CJK 任一成立就触发 attempt=2；重写后 >100 才按子句边界截断，
+// ≤100 一律原样保留（41–100 是模型自然产出的常态：非 F! 的中位宽度 47 / 44）。
 func resolveF(ctx context.Context, rw Rewriter, in Input) (string, bool, error) {
 	f := strings.TrimSpace(in.Draft.F)
 	f = rewriteForF(ctx, rw, in, f)
 
-	// 终态判定：非中文且**没有顿号可截** → 丢弃整个 F（§6 第 3 步）。
+	// 终态判定：非中文 → 丢弃整个 F（§6 第 3 步）。P9 之后顿号不再是任何截断出口。
 	//
-	// 重写失败（rw 报错）落在这里而不是上面：终态只由"截不掉"决定，
-	// 不能由"重写没成功"决定——否则一条带顿号、可截断降级的 F 会因为
-	// 一次网络抖动变成整文件失败，而那与 G3 的三步终点（截断在前、作废在后）矛盾。
+	// 重写失败（rw 报错）落在这里而不是上面：终态只由"还有没有 CJK"决定，
+	// 不能由"重写没成功"决定——否则一条内容本身可用的 F 会因为一次网络抖动
+	// 变成整文件失败。P9 之后长度与顿号都不再有"作废"这条出口。
 	if !hasCJK(f) {
 		return "", false, fmt.Errorf("%w（原文 %q）", errFNoCJK, f)
 	}
@@ -212,7 +207,7 @@ func resolveF(ctx context.Context, rw Rewriter, in Input) (string, bool, error) 
 // 各自取所需：
 //   - 全英文 + 重写成功 → 拿到中文，通过；
 //   - 全英文 + 重写失败（或 rw 为 nil）→ 旧值仍然全英文 → 终态作废；
-//   - 顿号 ≥2 + 重写失败 → 旧值含顿号且含 CJK → 截断降级（§6 第 2 步的出口）。
+//   - 顿号 ≥2 + 重写失败 → 旧值含顿号且含 CJK → **原样接受**（P9：不再截断）。
 //
 // rw 为 nil（调用方没配模型）时跳过：没有重写能力不等于整文件失败，
 // 能降级就降级（§4.2 的 F!）。
@@ -232,7 +227,7 @@ func rewriteForF(ctx context.Context, rw Rewriter, in Input, f string) string {
 		return f
 	}
 	// 重写方给出空 F 时**不采纳**：空 F 的含义是"生成失败"（Item.F 的零值语义），
-	// 把它当"新值"会让整文件凭空失败，而旧值可能本来还能降级（顿号 ≥2 可截）。
+	// 把它当"新值"会让整文件凭空失败，而旧值本身可能仍然可用（宽度 ≤100 就照收）。
 	// 这不是吞错误——失败照旧由 hasCJK / truncateF 判定。
 	if rewritten := strings.TrimSpace(next.F); rewritten != "" {
 		return rewritten
@@ -240,44 +235,48 @@ func rewriteForF(ctx context.Context, rw Rewriter, in Input, f string) string {
 	return f
 }
 
-// truncateF 走完 G3 第 2 步与 D22 第 2 步的截断，返回最终 F 与 FTruncated。
+// truncateF 落地 M5 的 P9：**只有超过硬上限才削减，且削减落在子句边界上**。
 //
-// 两步的顺序与理由：
-//   - 顿号 ≥2 → 先截到首个 `、` 前（G3 第 2 步，此时长度自然回落）；
-//   - 再判长度 >55（D22：40 是判据、55 是容忍上限）→ 截到 ≤40。
+// 旧实现（D22）先把顿号枚举截到第一个 `、` 前、再把宽度 >55 的截到 ≤40。
+// 两刀都切在句子中间，实测把 14–34% 的 F 变成"只有一半"的残句——而 F 是条目里
+// 唯一由模型给出的语义字段，残句等于把它的价值清零。
 //
-// 不判"截断后为空"：任何 rune 宽度 ≤2，不可能第一个字符就装不下 40，
-// 所以那条防线不可达——不可达的分支不是深度防御，是没人会维护的谎话。
+// 现在的口径：
+//   - 顿号枚举**不再截断**（只触发重写，见 fingerprintFailures）：截在顿号上
+//     等于把 `甲、乙、丙` 变成 `甲`，是同一类信息损失；
+//   - 宽度 >100 才截，落点取**前缀里最后一个子句边界**（见 truncateAtClause），
+//     截完仍在硬上限内，并置 FTruncated（条目里写 `F!:`）。
+//
+// 不判"截断后为空"：truncateAtClause 自己就有下限（落点裁完仍须 ≥ limit/2，
+// 否则退回按宽度截断），所以它返回的永远是一个非空、宽度 ≤limit 的前缀。
 func truncateF(f string) (string, bool, error) {
-	truncated := false
-	if countMarks(f) >= 2 {
-		if i := strings.Index(f, enumerationMark); i >= 0 {
-			f = strings.TrimSpace(f[:i])
-			truncated = true
-		}
+	if Width(f) <= maxFWidth {
+		return f, false, nil
 	}
-	if Width(f) > maxFTolerated {
-		f, _ = truncateWidth(f, maxFWidth)
-		truncated = true
-	}
-	return f, truncated, nil
+	f, _ = truncateAtClause(f, maxFWidth)
+	return f, true, nil
 }
 
 // errFNoCJK 是"F 最终不可用"的哨兵：非中文（§6 G3 第 3 步）。
 //
 // 用哨兵而不是裸 errors.New：D28 要求 cmd 层把 F 类失败与 S 类丢弃分流
 // （前者阻塞写标记、exit 3），靠字符串匹配分流太脆。
-var errFNoCJK = errors.New("F 不含 CJK 且无法截断（G3 第 3 步：非中文直接判违规）")
+var errFNoCJK = errors.New("F 不含 CJK（G3 第 3 步：非中文直接判违规）")
 
 // fingerprintFailures 返回"可重写修复"的 F 问题清单（长度、顿号枚举）。
 //
 // 它就是传给 Rewriter 的**失败反馈**（§6 G3 第 1 步的"带失败反馈重写一次"）。
 // 反馈必须具体到"哪条判据、超了多少"：模型要改的是那一处，
 // 一句"格式不对"会让 attempt=2 退化成一次昂贵的重试。
+//
+// 长度这一条只在**超过硬上限 100** 时才出现（M5 的 P9）。40 是 prompt 里的目标，
+// 不是判据：41–100 是模型自然产出的常态（本仓库非 F! 的中位宽度 47，P01 44），旧口径为这一档
+// 每文件烧一次重写，而重写几乎不改长度——与 S 的 P2 是同一个发现。
 func fingerprintFailures(f string) []string {
 	var out []string
 	if w := Width(f); w > maxFWidth {
-		out = append(out, fmt.Sprintf("F 显示宽度 %d 超过上限 %d", w, maxFWidth))
+		out = append(out, fmt.Sprintf(
+			"F 显示宽度 %d 超过硬上限 %d，请压到 %d 附近", w, maxFWidth, fTargetWidth))
 	}
 	if n := countMarks(f); n >= 2 {
 		out = append(out, fmt.Sprintf(
