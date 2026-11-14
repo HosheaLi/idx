@@ -18,9 +18,9 @@ description: 用 idx 读项目索引，替代"搜索 + 通读源码"建立全局
 - 看整体漂移 → `idx_status`（CLI：`idx status`）
 - 提交前门禁 → `idx_verify`（CLI：`idx verify`）
 
-`idx_read` 的第一行恒为裁决（`CLEAN`/`STALE`/`OVERDUE`/`UNVERIFIABLE`），其后才是内容——**先看这一行再决定信不信后面每条**。需要更细的视图（`--why`、`--json`）或在没有 MCP 的宿主里用时走 CLI。
+`idx_read` 的第一行恒为裁决（`CLEAN`/`STALE`/`OVERDUE`/`UNVERIFIABLE`），其后才是内容——**先看这一行再决定信不信后面每条**。需要更细的视图（`--why`、`--json`）或在工具不可用时走 CLI。
 
-**`repo` 必须给绝对路径**（本机实测）：MCP 进程的 cwd 是 `~/.dsh/profiles/<profile>`，不是会话工作区——省略 `repo` 去查任何项目都会报「未建立索引」。CLI 在 bash 里没有这个问题（cwd 就是工作区）。
+**工具按工作区启用**：三个只读工具由原生插件 `dsh-idx` 注册，只在对该工作区启用时存在（默认 off，在 DSH 的 idx 面板里按工作区开）。拿不到工具就整段改走 CLI——CLI 的 cwd 就是工作区，不需要额外参数。
 
 **完成判据**：拿到条目时，手里有首行裁决，且能说出"这份索引覆盖不覆盖当前代码"。
 
@@ -66,5 +66,5 @@ DEEPSEEK_API_KEY="$(awk '/^  DEEPSEEK_API_KEY:/{print $2}' ~/.dsh/.credentials.y
 
 ## 指针
 
-- 命令面、字段格式、闸门口径、已知限制：`idx` 仓库的 `README.md`（细节在 `ARCHITECTURE.md`）；把它接到宿主（MCP 注册 + 本技能的安装位置）见其中的「接入 agent 宿主」。
-- 二进制由 `go install ./cmd/...` 落在 `$(go env GOPATH)/bin/`，**默认不在 PATH**——MCP 配置与脚本里一律写绝对路径。
+- 命令面、字段格式、闸门口径、已知限制：`idx` 仓库的 `README.md`（细节在 `ARCHITECTURE.md`）；宿主接入（原生插件 `dsh-idx` 注册三个只读工具，`repo` 由插件按会话工作区隐式传入）见其中的「接入 agent 宿主」。
+- 二进制由 `go install ./cmd/...` 落在 `$(go env GOPATH)/bin/`，**默认不在 PATH**——脚本与插件配置里一律写绝对路径。
