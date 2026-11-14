@@ -58,10 +58,11 @@ description: 用 idx 读项目索引，替代"搜索 + 通读源码"建立全局
 
 `idx sync` / `idx build` 会调云端模型（成本量级与缓存命中的口径见 `idx` 仓库的 `docs/METRICS.md §4`；`sync` 命中内容寻址缓存时零调用）——**只在用户明确要求时跑，不为了让 `status` 变绿而跑**。没有配置模型时 `idx build` 写骨架条目（免费，仍可校验、可进门禁）。
 
-**密钥不在 shell 里**（本机实测）：`DEEPSEEK_API_KEY` 只存在 DSH 凭据库（`~/.dsh/.credentials.yaml` 的 `refs` 段）。直接跑 `idx build`/`sync` 会拿到 HTTP 401 并以 **exit 3** 结束——它不会写坏索引，但也什么都没做。要在命令里临时注入，**别把值写进任何文件**：
+**密钥不在 shell 里**（本机实测）：`DEEPSEEK_API_KEY` 只存在 DSH 凭据库（`~/.dsh/.credentials.yaml` 的 `refs` 段）。直接跑 `idx build`/`sync` 会拿到 HTTP 401 并以 **exit 3** 结束——它不会写坏索引，但也什么都没做。需要手动跑时，**让用户在自己的终端里先 export**，不要把值从凭据库里读出来、也不要写进任何文件：
 
 ```sh
-DEEPSEEK_API_KEY="$(awk '/^  DEEPSEEK_API_KEY:/{print $2}' ~/.dsh/.credentials.yaml)" ~/go/bin/idx sync
+export DEEPSEEK_API_KEY=...        # 用户自己执行，agent 不代输
+~/go/bin/idx sync
 ```
 
 ## 指针
