@@ -1,7 +1,7 @@
-# CI：与本地 `make check` 同源——这里跑的每条命令，开发者在本机都能逐字复现。
+# CI：与本地 `make check` 同源。
 #
-# ⚠️ 仓库当前**没有配置远端**（PRD R9 的开源交付尚未落地），所以本文件要等
-# push 到 GitHub 之后才会被执行；在那之前，等价命令由 `make check` 在本地跑。
+# ⚠️ 仓库当前**没有配置远端**，本文件要等 push 到 GitHub 之后才会被执行；
+# 在那之前，等价命令由仓库根的 `make check` 在本地跑。
 name: CI
 
 on:
@@ -12,15 +12,19 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  cli:
+    name: 引擎（cli/）
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          # 版本只有一个来源：go.mod 的 go 指令（不在这里重复写死）。
-          go-version-file: go.mod
+          # 版本只有一个来源：cli/go.mod 的 go 指令。
+          go-version-file: cli/go.mod
           cache: true
 
       # svnsrc 的契约测试会真跑 svn CLI（M3 的判据之一），
@@ -35,23 +39,21 @@ jobs:
         run: make vet
 
       # 文档事实一致性：包清单 / 命令面 / 配置键 / 退出码 / MCP 工具描述 / 数字事实源。
-      # 它也包含在 `make cover` 的 `go test ./...` 里，单独列一步是为了让失败一眼可辨。
       - name: 文档事实一致性
         run: make doc-check
 
       - name: 测试与覆盖率
         run: make cover
 
-      # 索引不变量检查，判据照 README：
-      # 干净检出上 I3 必然 UNVERIFIABLE（状态文件不随克隆传播）→ exit 2，
-      # 所以 0 与 2 判绿，1（真 FAIL）与 3（环境/装配错误）判红。
+      # 索引不变量：索引在**仓库根**（覆盖 cli/ 与 plugin/），所以构建后到根目录跑。
       #
-      # ⚠️ 这里刻意**不**跑裸 `idx verify`：门禁放行后索引相对刚产生的提交
-      # 必然落后一次（PRD R8 / ARCHITECTURE §3.4 的取舍），裸 verify 会让
-      # 任何含代码变更的提交在 CI 上恒红——本地实测 exit 1。
+      # 判据照 README：干净检出上 I3 必然 UNVERIFIABLE（状态文件不随克隆传播）→ exit 2，
+      # 所以 0 与 2 判绿，1（真 FAIL）与 3（环境/装配错误）判红。
+      # 刻意**不**跑裸 `idx verify`：提交后索引必然落后一次（PRD R8 / §3.4 的取舍）。
       - name: 索引不变量
+        working-directory: .
         run: |
-          go build -o /tmp/idx ./cmd/idx
+          (cd cli && go build -o /tmp/idx ./cmd/idx)
           set +e
           /tmp/idx verify --deep
           code=$?
@@ -60,3 +62,19 @@ jobs:
             0|2) echo "idx verify --deep exit=$code → 绿" ;;
             *)   echo "idx verify --deep exit=$code → 红"; exit 1 ;;
           esac
+
+  plugin:
+    name: 插件（plugin/dsh-idx）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin/dsh-idx
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 单元测试
+        run: npm test

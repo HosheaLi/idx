@@ -1,8 +1,12 @@
-# Go
-/idx
-/dist/
+# Go（引擎产物在 cli/ 下）
+/cli/idx
+/cli/idx-mcp
+/cli/dist/
 *.test
 *.out
+
+# Node（插件依赖）
+/plugin/dsh-idx/node_modules/
 
 # 本地实验产物
 /tmp/
