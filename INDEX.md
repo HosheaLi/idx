@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"3c4696736f6a8dad1b6fcef054a33617db083bb3","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"846b97966f90963b46fc31b28a87c5f393a6766d","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -960,6 +960,7 @@ R: [[internal/cmd/cli.go]], [[internal/mcpserver/mcpserver.go]]
 A: Version = "0.0.1"
 S: 改动 Version 等于声明一次发布，开发期提交不得修改 @Version
 
-## skills/idx/SKILL.md 105ca6207bf1
-F: 教 agent 用 idx 命令读项目索引并判读新鲜度裁决。
+## skills/idx/SKILL.md e631d9ec6dbe
+F: 教 agent 用 idx 命令读索引并判读新鲜度裁决。
 S: MCP 调用 repo 须给绝对路径，进程 cwd 不是工作区 @repo
+S: 密钥只在 DSH 凭据库，直接跑 build/sync 会 401 退出 @DEEPSEEK_API_KEY
