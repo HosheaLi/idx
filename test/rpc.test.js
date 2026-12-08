@@ -15,7 +15,7 @@ import { createConfigStore } from '../lib/config.js';
 import { createFreshness } from '../lib/freshness.js';
 import { createRpcMethods } from '../lib/rpc.js';
 
-async function harness({ syncDelayMs = 0, changed = 1 } = {}) {
+async function harness({ syncDelayMs = 0, changed = 1, removeState, lock: injectedLock } = {}) {
   const logEntries = [];
   const log = { async append(entry) { logEntries.push(entry); }, async today() { return { day: '2026-11-14', entries: logEntries }; } };
   const home = await mkdtemp(join(tmpdir(), 'dsh-idx-rpc-'));
@@ -39,6 +39,11 @@ async function harness({ syncDelayMs = 0, changed = 1 } = {}) {
   };
   const budget = createBudget({ dshHome: home });
   const freshness = createFreshness({ store, cli, credentials: { resolve: async () => ({ value: 'sk-test' }) }, budget });
+  const { createRootLock } = await import('../lib/rootlock.js');
+  const { normalizeRoot } = await import('../lib/scope.js');
+  const lock = injectedLock ?? createRootLock();
+  const configChanges = [];
+  const removeStateCalls = [];
   const methods = createRpcMethods({
     ctx: { get: () => undefined, sessions: { list: () => [] } },
     store,
@@ -46,8 +51,15 @@ async function harness({ syncDelayMs = 0, changed = 1 } = {}) {
     budget,
     freshness,
     credentials: { resolve: async () => ({ value: 'sk-test' }) },
-    onConfigChanged: () => {},
+    onConfigChanged: (root) => { configChanges.push(root); },
     log,
+    lock,
+    removeState: async (root) => {
+      removeStateCalls.push(root);
+      return removeState === undefined
+        ? { removed: true, dir: join(root, '.idx'), existed: true }
+        : removeState(root);
+    },
   });
   return {
     home,
@@ -57,6 +69,9 @@ async function harness({ syncDelayMs = 0, changed = 1 } = {}) {
     budget,
     logEntries,
     freshness,
+    lock,
+    configChanges,
+    removeStateCalls,
     /** 改"下一次 status 报几个漂移"。 */
     setDrift(next) { drift = next; },
   };
@@ -201,6 +216,7 @@ test('syncNow：同一个根同时只跑一个同步（重复点击不重复花�
 
 test('撞车：自动同步占着锁时，面板任务拒绝启动（不并发写 INDEX.md）', async () => {
   const { createRootLock } = await import('../lib/rootlock.js');
+  const { normalizeRoot } = await import('../lib/scope.js');
   const { root, store, budget, methods: _unused } = await harness();
   const lock = createRootLock();
   const { createFreshness } = await import('../lib/freshness.js');
@@ -281,4 +297,142 @@ test('今日动态：面板「检测」看见漂移就记一条，drift=0 不记
   });
   await cleanMethods.status({ root: cleanRoot });
   assert.equal(cleanLog.length, 0, '没有漂移就不记，避免刷屏');
+});
+
+test('removeWorkspace：摘配置、清状态、重绑 agent，state 里不再出现', async () => {
+  const { root, store, methods, configChanges, removeStateCalls } = await harness();
+  await methods.setMode({ root, patch: { mode: 'manual' } });
+  // setMode 也走 onConfigChanged；只看删除这一次的回调。
+  configChanges.length = 0;
+  removeStateCalls.length = 0;
+
+  const res = await methods.removeWorkspace({ root });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.removed, true);
+  assert.equal(res.data.state.removed, true);
+  assert.deepEqual(removeStateCalls, [root]);
+  assert.deepEqual(configChanges, [root]);
+  assert.deepEqual(Object.keys((await store.readGlobal()).workspaces ?? {}), []);
+  assert.equal((await methods.state()).data.workspaces.length, 0);
+});
+
+test('removeWorkspace：不在配置里时 no-op，不清状态、不重绑', async () => {
+  const { root, methods, configChanges, removeStateCalls } = await harness();
+  const res = await methods.removeWorkspace({ root });
+  assert.equal(res.data.removed, false);
+  assert.match(res.data.state.reason, /不在面板配置/);
+  assert.deepEqual(removeStateCalls, []);
+  assert.deepEqual(configChanges, []);
+});
+
+test('removeWorkspace：有面板任务在跑时拒绝（不能在 sync 写状态时删目录）', async () => {
+  const { root, methods } = await harness({ syncDelayMs: 80 });
+  await methods.setMode({ root, patch: { mode: 'manual' } });
+  await methods.syncNow({ root });
+  await assert.rejects(() => methods.removeWorkspace({ root }), /任务在跑/);
+  await waitJob(methods, root);
+});
+
+test('removeWorkspace：自动同步占着锁时拒绝', async () => {
+  const { root, methods, lock } = await harness();
+  await methods.setMode({ root, patch: { mode: 'auto' } });
+  lock.tryAcquire(root, 'auto');
+  await assert.rejects(() => methods.removeWorkspace({ root }), /自动同步/);
+  lock.release(root, 'auto');
+});
+
+test('removeWorkspace：状态清理失败不回滚配置（配置已摘，缓存留着）', async () => {
+  const { root, store, methods } = await harness({
+    removeState: async () => ({ removed: false, reason: '磁盘只读' }),
+  });
+  await methods.setMode({ root, patch: { mode: 'manual' } });
+  const res = await methods.removeWorkspace({ root });
+  assert.equal(res.data.removed, true);
+  assert.equal(res.data.state.reason, '磁盘只读');
+  assert.deepEqual(Object.keys((await store.readGlobal()).workspaces ?? {}), []);
+});
+
+test('removeWorkspace：项目层 .dsh/idx.json 仍启用时如实回报，不谎报已关闭', async () => {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { root, methods } = await harness();
+  await methods.setMode({ root, patch: { mode: 'manual' } });
+  await mkdir(join(root, '.dsh'), { recursive: true });
+  await writeFile(join(root, '.dsh', 'idx.json'), JSON.stringify({ mode: 'auto' }), 'utf8');
+
+  const res = await methods.removeWorkspace({ root });
+  assert.equal(res.data.removed, true);
+  // 全局层摘掉了，但项目层会盖回来：面板必须拿这个字段去警告用户。
+  assert.equal(res.data.effectiveMode, 'auto');
+  assert.equal(res.data.source, 'project');
+});
+
+test('state：自动同步占锁时把 lockOwner 带给面板（删除按钮据此禁用）', async () => {
+  const { root, methods, lock } = await harness();
+  await methods.setMode({ root, patch: { mode: 'auto' } });
+  lock.tryAcquire(root, 'auto');
+  const state = await methods.state();
+  assert.equal(state.data.workspaces[0].lockOwner, 'auto');
+  lock.release(root, 'auto');
+  const after = await methods.state();
+  assert.equal(after.data.workspaces[0].lockOwner, undefined);
+});
+
+test('removeWorkspace：项目层只写预算时，归因到全局 defaultMode 而不是项目文件', async () => {
+  const { mkdir, readFile, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { root, store, methods } = await harness();
+  await methods.setMode({ root, patch: { mode: 'manual' } });
+
+  // 让删掉工作区之后仍由全局 defaultMode 启用它。
+  const doc = JSON.parse(await readFile(store.globalPath, 'utf8'));
+  doc.defaultMode = 'manual';
+  await writeFile(store.globalPath, JSON.stringify(doc, null, 2), 'utf8');
+  store.invalidate();
+
+  // 项目层只写预算：mode 不是它给的，警告不能指向这个文件。
+  await mkdir(join(root, '.dsh'), { recursive: true });
+  await writeFile(join(root, '.dsh', 'idx.json'), JSON.stringify({ maxFilesPerTurn: 5 }), 'utf8');
+
+  const res = await methods.removeWorkspace({ root });
+  assert.equal(res.data.effectiveMode, 'manual');
+  assert.equal(res.data.source, 'default');
+  assert.match(res.data.globalPath, /idx-index\.json$/);
+});
+
+test('removeWorkspace：不注入 fake 时，真实删除 <root>/.idx（端到端到 state.js）', async () => {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { createRootLock } = await import('../lib/rootlock.js');
+  const { normalizeRoot } = await import('../lib/scope.js');
+
+  const home = await mkdtemp(join(tmpdir(), 'dsh-idx-rpc-real-'));
+  const root = join(home, 'proj');
+  await mkdir(join(root, '.idx'), { recursive: true });
+  await writeFile(join(root, '.idx', 'stat.tsv'), 'x\n', 'utf8');
+  await writeFile(join(root, 'INDEX.md'), '# 代码索引\n', 'utf8');
+
+  const store = createConfigStore({ dshHome: home });
+  const budget = createBudget({ dshHome: home });
+  const freshness = createFreshness({ store, cli: { status: async () => ({ ok: true, data: {} }) }, credentials: {}, budget });
+  const methods = createRpcMethods({
+    ctx: { get: () => undefined, sessions: { list: () => [] } },
+    store,
+    cli: { bin: '/fake/idx', available: () => true },
+    budget,
+    freshness,
+    credentials: { resolve: async () => ({ value: 'sk-test' }) },
+    onConfigChanged: () => {},
+    lock: createRootLock(),
+  });
+  await methods.setMode({ root, patch: { mode: 'manual' } });
+
+  const res = await methods.removeWorkspace({ root });
+  assert.equal(res.data.removed, true);
+  assert.equal(res.data.state.removed, true);
+  assert.equal(existsSync(join(root, '.idx')), false);
+  // 索引文件与项目配置不属于"删除"范围。
+  assert.equal(existsSync(join(root, 'INDEX.md')), true);
+  assert.equal((await store.readGlobal()).workspaces[normalizeRoot(root)], undefined);
 });

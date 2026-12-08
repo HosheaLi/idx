@@ -124,3 +124,79 @@ test('createConfigStore：同一目录的不同写法（符号链接）命中同
   assert.equal(Object.keys(raw.workspaces).length, 1);
   assert.equal(raw.workspaces[normalizeRoot(real)].mode, 'auto');
 });
+
+test('createConfigStore：remove 摘掉一个工作区，其他工作区与未知键保留', async () => {
+  const { home, root } = await fixture();
+  const store = createConfigStore({ dshHome: home });
+  const other = join(home, '..', 'other');
+  await store.write(root, { mode: 'auto' });
+  await store.write(other, { mode: 'manual' });
+
+  const raw = JSON.parse(await readFile(store.globalPath, 'utf8'));
+  raw.futureKey = { hello: 1 };
+  await writeFile(store.globalPath, JSON.stringify(raw), 'utf8');
+  store.invalidate();
+
+  const removed = await store.remove(root);
+  assert.equal(removed.removed, true);
+  assert.equal(removed.entry.mode, 'auto');
+
+  const again = JSON.parse(await readFile(store.globalPath, 'utf8'));
+  assert.deepEqual(again.futureKey, { hello: 1 });
+  assert.equal(Object.hasOwn(again.workspaces, normalizeRoot(root)), false);
+  assert.equal(again.workspaces[normalizeRoot(other)].mode, 'manual');
+});
+
+test('createConfigStore：remove 不存在的键是 no-op，一个字节都不写', async () => {
+  const { home, root } = await fixture();
+  const store = createConfigStore({ dshHome: home });
+  await mkdir(join(home, 'settings'), { recursive: true });
+  // 故意用非标准格式：一旦被重写就会被 JSON.stringify 规范化，断言立刻能发现。
+  const original = '{"workspaces":{}}';
+  await writeFile(store.globalPath, original, 'utf8');
+
+  const removed = await store.remove(root);
+  assert.equal(removed.removed, false);
+  assert.equal(await readFile(store.globalPath, 'utf8'), original);
+});
+
+test('createConfigStore：remove 坏的全局文件拒绝覆盖', async () => {
+  const { home, root } = await fixture();
+  const store = createConfigStore({ dshHome: home });
+  await mkdir(join(home, 'settings'), { recursive: true });
+  await writeFile(store.globalPath, '{ 坏掉的 json', 'utf8');
+
+  await assert.rejects(() => store.remove(root), /JSON/);
+  assert.equal(await readFile(store.globalPath, 'utf8'), '{ 坏掉的 json');
+});
+
+test('createConfigStore：remove 用真实路径删掉符号链接键', async () => {
+  const { dir } = await fixture();
+  const real = join(dir, 'real');
+  const link = join(dir, 'link');
+  await mkdir(real, { recursive: true });
+  await symlink(real, link, 'dir');
+  const store = createConfigStore({ dshHome: join(dir, 'home') });
+
+  await store.write(link, { mode: 'auto' });
+  const removed = await store.remove(real); // 用真实路径删
+  assert.equal(removed.removed, true);
+  assert.deepEqual(Object.keys((await store.readGlobal()).workspaces ?? {}), []);
+});
+
+test('createConfigStore：sources.projectMode 只在项目层显式写 mode 时出现', async () => {
+  const { home, root } = await fixture();
+  const store = createConfigStore({ dshHome: home });
+  await store.write(root, { mode: 'auto' });
+
+  await mkdir(join(root, '.dsh'), { recursive: true });
+  await writeFile(join(root, '.dsh', 'idx.json'), JSON.stringify({ maxFilesPerTurn: 4 }), 'utf8');
+  const budgetOnly = await store.read(root);
+  assert.equal(budgetOnly.entry.mode, 'auto'); // 全局层提供
+  assert.equal(budgetOnly.sources.source, 'project');
+  assert.equal(budgetOnly.sources.projectMode, undefined, '只写预算不算"项目层设了 mode"');
+
+  await writeFile(join(root, '.dsh', 'idx.json'), JSON.stringify({ mode: 'manual' }), 'utf8');
+  const withMode = await store.read(root);
+  assert.equal(withMode.sources.projectMode, 'manual');
+});
