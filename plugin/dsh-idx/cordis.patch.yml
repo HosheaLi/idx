@@ -1,0 +1,7 @@
+# dsh-idx 的 bundle patch：把 host 半边插进 profile 的 host 组合。
+# client 半边由 package.json 的 `dsh.client` 声明自动加载，不需要在这里再插一行。
+#
+# 装法：`plugin_manager install_bundle` 指向本目录，或设置 → 插件 → 添加本地目录。
+- insert:
+    - id: idx
+      name: 'dsh-idx'
