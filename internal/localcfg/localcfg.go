@@ -1,4 +1,7 @@
-// Package localcfg 读**本机**配置 `<配置目录>/idx/config.toml`（ARCHITECTURE §2.2）。
+// Package localcfg 读写**本机**配置 `<配置目录>/idx/config.toml`（ARCHITECTURE §2.2）。
+//
+// 唯一的写操作是 RemoveRepos（`idx repos rm` 用）：它按行原位删除 `[[repo]]` 段，
+// 不重新序列化整份配置——注释与段顺序属于用户（见 remove.go 的边界规则）。
 //
 // 责任边界（§2.2「两个文件，两种责任」）：
 //

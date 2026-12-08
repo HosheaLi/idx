@@ -94,6 +94,8 @@ func usage(w io.Writer) {
   idx init    [--repo P] [--hook] [--hook=off] [--agents=off]
                                                             接入：写 .idx.toml + AGENTS.md 指针 + 装提交门禁
   idx repos                                                  多仓库总览（零模型、零网络）
+  idx repos rm [--keep-state] <name|path>...                 从本机仓库清单移除；默认清理
+                                                            本地状态（不改 INDEX.md）
   idx cache   gc | stat                                      内容寻址缓存：清理与统计
   idx --version                                              打印版本号
 

@@ -10,6 +10,10 @@
 
 ### 新增
 
+- `idx repos rm [--keep-state] <name|path>...`：从本机仓库清单移除不再需要的仓库。
+  原位删除 `[[repo]]` 段（其余字节逐字保留），默认清理该仓库的本地状态目录
+  （stat 缓存 / 墓碑），`--keep-state` 保留；`INDEX.md`、`.idx.toml`、pre-commit 钩子
+  与跨仓库共享的 `~/.cache/idx` 都不动。目标接受 `name` 或完整路径，重名不猜（exit 2）
 - `idx init` 现在保证 `<root>/AGENTS.md` 里有一行索引指针：缺失则创建、存在则追加、
   幂等（判据是行尾的 `<!-- idx-managed -->` 标记），`--agents=off` 跳过。这一行把
   "读索引用 `idx read`、更新要花模型钱、`git status` 里的 `M INDEX.md` 属预期"

@@ -42,6 +42,12 @@ type repoStatus struct {
 // 一个仓库失败**不中断**其余：那一行状态写 `错误` + 原因，后面的照跑。
 // 一个路径不存在不该让另外九个仓库看不见——那正是总览要回答的问题。
 func runRepos(args []string, stdout, stderr io.Writer) int {
+	// `repos rm` 是同一份清单的写操作（见 repos_rm.go）：放在这里而不是新开一个
+	// 顶层子命令，是因为"清单管理"与"清单总览"必须共用同一份配置语义与同一个名字解析。
+	// 裸 `repos` 的行为与输出契约（G4）一个字都没变。
+	if len(args) > 0 && args[0] == "rm" {
+		return runReposRemove(args[1:], stdout, stderr)
+	}
 	fs := newFlagSet("repos", stderr)
 	if err := fs.Parse(args); err != nil {
 		return exitUnknown

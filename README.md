@@ -72,6 +72,7 @@ idx verify          # 提交↔提交的覆盖谓词；给 pre-commit 与 CI 用
 | `idx verify [--quiet]` | 确定性 | 门禁语义：**只用覆盖谓词**（提交↔提交），有漂移 exit 1 |
 | `idx verify --deep` | 确定性 | 逐条检查不变量：只机械断言 `I1`/`I2`/`I3`，其余六条恒报 `UNVERIFIABLE` |
 | `idx repos` | 确定性 | 多仓库总览（读本机配置的 `[[repo]]`），绝不跑工作区谓词 |
+| `idx repos rm [--keep-state] <name\|path>...` | 接入 | 从本机仓库清单移除：原位删 `[[repo]]` 段，默认清理本地状态目录；不碰 `INDEX.md`、项目配置、钩子与跨仓库共享的内容缓存 |
 | `idx sync [--all] [--rev R]` | **生成（花钱）** | 增量：只处理漂移文件；`--all` 整份重做；同一提交重跑命中缓存、零调用 |
 | `idx build [--rev R]` | **生成（花钱）** | 全量重建；**未配置模型时写骨架条目**（免费，仍可校验/可进门禁） |
 | `idx init [--hook[=off]] [--agents=off]` | 接入 | 写 `.idx.toml`；给 `AGENTS.md` 加一行指针（缺失则创建、存在则追加、幂等，判据是 `<!-- idx-managed -->`；`--agents=off` 跳过）；装/卸 pre-commit 门禁（**不产生任何 commit**）。钩子写死 idx 的**绝对路径**（不依赖 PATH），二进制缺失/不可执行时**打警告并放行**——绝不卡住提交；svn/dir 下装不了（无"提交"可挂载），`verify` 走 CI |
