@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"93534322e36e905673a66d8ff4d268c8786d99d4","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"2ffac802c6d940dce023a08c157568a9cbe35a03","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -10,21 +10,22 @@ F: 在 Actions 上复现 make check 的远端 CI 门禁。
 S: 契约测试依赖 svn CLI，runner 不自带须显式安装 @subversion
 S: svn CLI 需显式安装，runner 不保证自带 @subversion
 
-## AGENTS.md 04087a589a1c
+## AGENTS.md 1cdfff11fc17
 F: 维护单仓双包协作纪律与完成判据，架构以 ARCHITECTURE.md 为准
 S: 提交前须 idx_verify 返回 exit 0，不得靠重跑索引刷绿 @idx_verify
 S: 提交前 idx_verify 须 exit 0，漂移按明细处理，勿重跑索引刷绿 @idx_verify
 
 ## README.en.md f1060a92733b
-F!: 说明本仓库含索引引擎与 DSH 插件两个独立
+F: 仓库总览文档，说明 idx 引擎与 DSH 插件两个独立产物的分层、构建与验证方式。
 
-## README.md eab472018fe0
+## README.md 2d30163b05aa
 F: 单仓双包总览：索引引擎与 DSH 插件的分层、构建与验证。
+S: 改 cli 索引生成逻辑后须 make install，插件调 ~/go/bin/idx @IDX_BIN
 
-## cli/ARCHITECTURE.md 08224f0a4e74
-F: 定义 idx 分层架构与命令接口契约，是规格唯一权威。
+## cli/ARCHITECTURE.md 8707e84c5b6a
+F: 定义 idx 的分层架构、命令契约与正确性不变量，是规格的唯一权威来源。
 
-## cli/CHANGELOG.md 13d85bd04d3c
+## cli/CHANGELOG.md 42b0994198d6
 F: 记录各版本用户可见变更与破坏性改动，是发布历史权威。
 S: 影响命令面、输出行、--json 字段、MCP 工具描述的改动须显式标注 BREAKING @BREAKING
 S: 影响对外契约的改动须显式标注 BREAKING @BREAKING
@@ -34,10 +35,10 @@ F: 定义项目共享术语表，统一代码文档提交信息中的用词，�
 S: 标记只允许一次 sync 整体成功才写入，中断或失败须保留旧标记 @marker
 
 ## cli/PRD.md d7b690585b4b
-F!: 定义 idx 索引服务的需求、验收标准与关键
+F: 定义 idx 代码索引服务的需求、验收标准与关键决策，是实现的规格源头。
 
 ## cli/README.md c1f4d6c0cc21
-F: idx 项目说明文档，讲命令面、接入与已知限制。
+F: idx 项目说明文档，讲命令面、接入方式与已知限制。
 
 ## cli/TESTING.md 2e64a1599330
 F: 定义 TDD 六步循环与测试分层，规定各 seam 的测试类型与覆盖率门槛。
@@ -51,7 +52,7 @@ F: idx 的 MCP 服务端入口，把标准输入输出交给 mcpserver 处理并
 F: 代码索引服务的 CLI 入口，仅转发参数与退出码，逻辑全在 internal/cmd。
 
 ## cli/docs/DOC-POLICY.md 8c862b53a5af
-F: 定义文档分层与单一事实源，规定更新触发与链接纪律。
+F: 定义文档分层与单一事实源，规定各层更新触发、链接纪律与机械检查。
 
 ## cli/docs/METRICS.md 082e8f157fba
 F: 汇总项目全部性能与成本数字的唯一权威来源，供各文档引用。
@@ -70,8 +71,8 @@ S: 改 F/S 语言须同步重测 G1/G2/G3 基准并升 PromptVersion @PromptVers
 ## cli/docs/adr/README.md 477d5fed265b
 F: ADR 目录索引，记录被推翻或待决策的架构决策及其状态与出处。
 
-## cli/docs/plan/M2-接口冻结.md 8147f154e089
-F: M2 阶段接口冻结与实施计划，定义 entry/extract/modelfile 等包的签名、闸门规则与 sync 流程。
+## cli/docs/plan/M2-接口冻结.md 654e16346b20
+F: M2 接口冻结与实施计划，定义 entry/extract/modelfile 等包签名、闸门规则与 sync 流程。
 S: 缓存键不含旧 F 与退役清单，改动会破坏 S 跨运行稳定性 @D41
 
 ## cli/docs/plan/M2-端到端演练.py d93b8840f6c4
@@ -297,8 +298,8 @@ S: gc 判据必须与 Cache.Get 完全一致，否则会误删可命中项或留
 F: 验证 idx cache 子命令的 stat 与 gc 行为，覆盖只读性、清理判据与用法错误。
 A: TestCacheStat_数字来自手算(t *testing.T); TestCacheStat_不创建不存在的目录(t *testing.T); TestCacheGC_只删损坏与非法键(t *testing.T); TestCacheGC_不碰stat缓存(t *testing.T); TestCacheGC_目录不存在(t *testing.T); TestCache_用法错误(t *testing.T)
 
-## cli/internal/cmd/cli.go b24dd4c4b5df
-F: 子命令入口层，负责参数解析与依赖装配并输出结果和退出码。
+## cli/internal/cmd/cli.go 6786bd6dc69a
+F: 子命令入口层，解析参数、装配依赖，输出结果与退出码。
 A: Main(args []string, stdout, stderr io.Writer) int
 S: exitGenFail 与 exitNoIndex 同值 3 是刻意设计，改动其一须同步另一处 @exitGenFail
 S: Main 的 stdout/stderr 分离与逐字节输出被 E2E 冻结断言，不可改动格式 @Main
@@ -316,7 +317,7 @@ F: 把单个源文件变成索引条目，统一 sync 与 build 的生成流水�
 A: noRewrite.Rewrite(context.Context, entry.Input, []string) (entry.Draft, error); genRewriter.Rewrite(ctx context.Context, in entry.Input, failures []string) (entry.Draft, error)
 
 ## cli/internal/cmd/init.go d12718682a08
-F!: 实现 idx init：写项目配置、维护 AGENTS.m
+F: 实现 idx init：写项目配置、维护 AGENTS.md 指针，可选装卸 git pre-commit 钩子。
 S: 钩子内写死 idx 绝对路径且不解析软链，否则升级后钩子指向已删文件 @installHook
 S: 钩子内写死本次运行的 idx 绝对路径且不解析软链，取不到就拒绝安装 @installHook
 
@@ -326,13 +327,14 @@ A: TestInit_WritesIDXTolm(t *testing.T); TestInit_ExistingConfigUntouched(t *tes
 S: 钩子必须落在 git 给出的 common-dir 路径，per-worktree git-dir 下的钩子不会被执行 @hookScriptFor
 S: 钩子须写死 os.Executable() 绝对路径，裸调 idx 在剥离 PATH 时 exit 127 会永久挡住提交 @hookScriptFor
 
-## cli/internal/cmd/json.go 6ba68cd018b9
+## cli/internal/cmd/json.go 6a80baf79e3a
 F: 组装 `idx status --json` 的 JSON 信封与 data 字段，复用文本模式同源统计。
 R: [[cli/docs/plan/M2-端到端演练.py]], [[cli/docs/plan/M2.5-端到端演练.py]], [[cli/docs/research/proto/analyze.py]], [[cli/docs/research/proto/analyze2.py]], [[cli/docs/research/proto/bench.py]], [[cli/docs/research/proto/bench_cloud.py]], [[cli/docs/research/proto/bench_p01.py]], [[cli/docs/research/proto/determinism.py]], [[cli/docs/research/proto/dirsrc.py]], [[cli/docs/research/proto/flen_sweep.py]], [[cli/docs/research/proto/idx.py]], [[cli/docs/research/proto/keepfix.py]], [[cli/docs/research/proto/keepfix2.py]], [[cli/docs/research/proto/real_scan.py]], [[cli/docs/research/proto/replay_p01.py]], [[cli/docs/research/proto/verify_fix.py]], [[cli/internal/extract/testdata/auth/client.py]]
 S: 前置门不过的五种状态须给 data，命令级失败才给 data:null @statusDataFor
+S: 前置门不过的五种状态必须给 data，命令级失败才给 data:null @statusDataFor
 
-## cli/internal/cmd/json_test.go dde8a577e0bf
-F: 校验 status --json 的冻结 schema 与退出码。
+## cli/internal/cmd/json_test.go a51e47b1f10b
+F: 校验 status --json 的冻结 schema、退出码与文本模式同源。
 A: TestStatusJSONClean(t *testing.T); TestStatusJSONStale(t *testing.T); TestStatusJSONOverdue(t *testing.T); TestStatusJSONNotIndexed(t *testing.T); TestStatusJSONCorruptMarker(t *testing.T); TestStatusJSONUnverifiable(t *testing.T); TestStatusJSONIgnoresWhyAndExcluded(t *testing.T); TestStatusJSONWorktreeSameSchema(t *testing.T); TestStatusJSONCountsMatchTextMode(t *testing.T); TestStatusJSONUnreadableStateFile(t *testing.T); TestStatusJSONGoldenClean(t *testing.T); TestStatusJSONWrongExtTopMatchesText(t *testing.T); TestStatusJSONGoldenStale(t *testing.T)…（另有 6 个声明，见源文件）
 S: 文本与 JSON 的计数必须同源，禁止两处各算一遍 @TestStatusJSONCountsMatchTextMode
 
@@ -366,7 +368,7 @@ F: 实现 `idx repos` 总览命令，逐仓库输出状态行并汇总 exit code
 S: 覆盖判定链不得调用工作区谓词或逐文件摘要，否则破坏 G4 成本纪律 @coverageRow
 
 ## cli/internal/cmd/repos_rm.go 3d556a6f0f94
-F: 实现 repos rm，从本机清单移除仓库并清理本地状态目录。
+F: 实现 `idx repos rm`，从本机仓库清单移除条目并清理本地状态目录。
 S: 重名歧义时绝不能猜，必须报错让用户改用完整路径 @resolveRemoveTargets
 S: 删除前必须校验状态目录基名只能是 idx 或 .idx @purgeRepoState
 
@@ -387,7 +389,7 @@ A: TestStatusWhyGateBreakdownAndIntegrity(t *testing.T); TestStatusWhyRetiredTru
 S: 损坏状态文件时 GATE 格须为 ? 而非 0，不可当没问题 @TestStatusWhyBrokenStateFiles
 
 ## cli/internal/cmd/svn_test.go 8045e34bb1b9
-F!: 用真实 svn 工作副本端到端验证 CLI 与 svn
+F: 用真实 svn 工作副本端到端验证 CLI 与 svn backend 的接线。
 A: TestSVNBackend_CLI全链路(t *testing.T); TestSVNBackend_覆盖集合只含受版本控制的文件(t *testing.T); TestSVNBackend_子目录调用锚定到工作副本根(t *testing.T); TestSVNBackend_普通文件以link开头不被当成符号链接(t *testing.T)
 
 ## cli/internal/cmd/sync.go 7e5e1591d1d9
@@ -397,8 +399,8 @@ F: 实现 idx sync 增量索引：以 INDEX.md 标记为基线，只重做变化
 F: 为 sync 与 build 命令提供端到端测试夹具与用例。
 A: TestSync_Build产完整条目且增量只动漂移文件(t *testing.T); TestSync_缓存命中不发请求(t *testing.T); TestSync_闸门丢弃单条S不影响标记(t *testing.T); TestSync_整文件失败时一个字节都不写(t *testing.T); TestBuild_未配置模型时写骨架条目(t *testing.T); TestSync_All在OVERDUE下可用(t *testing.T); TestSync_Rev把标记指向指定提交(t *testing.T); TestSync_删除文件会移除条目(t *testing.T); TestSync_二进制文件只写摘要不生成正文(t *testing.T); TestSync_固定预算重写的输入含旧F(t *testing.T); TestSync_DirBackend全链路(t *testing.T); TestSync_无INDEX时提示先build(t *testing.T); TestModelStats_重写也要计数(t *testing.T); TestBuild_配置类失败要给可操作指引(t *testing.T)
 
-## cli/internal/cmd/verify.go dfd0334e6dd4
-F: 实现 idx verify 提交门禁，用覆盖谓词判定索引是否覆盖到 HEAD，并支持 --deep 逐条检查不变量。
+## cli/internal/cmd/verify.go 5f3308716530
+F: 实现 idx verify 提交门禁：覆盖谓词判定索引覆盖到 HEAD，另含 --deep 不变量与 --release 发布检查
 S: --deep 的 exit code 只按可机械断言的 I1/I2/I3 算，六条运行间性质恒 UNVERIFIABLE 不参与 @deepExit
 S: checkI1 刻意不用 snapshotCoverage，因 cachedWalk 会写 stat.tsv，--deep 必须零副作用 @checkI1
 
@@ -406,6 +408,11 @@ S: checkI1 刻意不用 snapshotCoverage，因 cachedWalk 会写 stat.tsv，--de
 F: `idx verify --deep` 的端到端测试，钉住 G10 裁决与三种硬判据。
 A: TestVerifyDeepCleanRepoExitsZero(t *testing.T); TestVerifyDeepCorruptAFailsWithExitOne(t *testing.T); TestVerifyDeepMissingStateFilesReportsI3Unverifiable(t *testing.T); TestVerifyDeepQuietSuppressesOutput(t *testing.T); TestVerifyDeepKeepsGateSemanticsWhenNotIndexed(t *testing.T); TestVerifyDeepWritesNothing(t *testing.T); TestVerifyDeepSkeletonEntryIsUnverifiable(t *testing.T); TestVerifyDeepReportsI2Violation(t *testing.T); TestVerifyDeepSkipsOrphanEntries(t *testing.T); TestVerifyDeepEmptyIndexIsUnverifiable(t *testing.T)…（另有 4 个声明，见源文件）
 S: 空条目区或读不出内容须 UNVERIFIABLE，不许真空 PASS @TestVerifyDeepEmptyIndexIsUnverifiable
+
+## cli/internal/cmd/verify_release_test.go acc452c4104f
+F: 为 `idx verify --release` 提供端到端防回归测试，覆盖发布事故的四种硬判据。
+A: TestVerifyReleaseClean(t *testing.T); TestVerifyReleaseBlocksTruncatedF(t *testing.T); TestVerifyReleaseRequiresIndex(t *testing.T); TestVerifyReleaseRejectsDeepCombination(t *testing.T)
+S: F! 用例的期望是阻断而非放行，C0 路径复用旧正文不会自愈 @TestVerifyReleaseBlocksTruncatedF
 
 ## cli/internal/cmd/walk.go 6d04c25adccc
 F: 遍历工作区求覆盖集合与摘要，为 dir 与 git 两条消费者提供缓存遍历结果。
@@ -492,10 +499,11 @@ A: TestParse_SpecFormat(t *testing.T); TestParse_SNoneCaseInsensitive(t *testing
 S: 多行 F 行按空格拼接而非丢弃，此读法规格未定义 @TestParse_DuplicateFLines
 S: 缺 S 段视为空列表而非整文件失败，此读法规格未明说 @TestParse_FWithoutS
 
-## cli/internal/entry/upgrade.go 051ef9f94c62
+## cli/internal/entry/upgrade.go 226bfa2520b6
 F: 升级流程的闸门编排器：跑 F/S 格式约束与 G1/G2 锚点校验，产出可写入条目。
-A: Input struct; Rewriter interface; Upgrade(ctx context.Context, rw Rewriter, in Input) (Item, []Veto, error)
+A: MaxFWidth = 100; Input struct; Rewriter interface; Upgrade(ctx context.Context, rw Rewriter, in Input) (Item, []Veto, error)
 S: 去重键须为含锚点的渲染行且含被丢弃项，否则 --all 幂等性失效 @placeDraftS
+S: 去重键须为含锚点的渲染行，只比文本会破坏 --all 幂等 @placeDraftS
 
 ## cli/internal/entry/upgrade_test.go d32cd6151a26
 F: 钉住 Upgrade 的闸门与升级语义，覆盖 F 长度上限、S 条数与长度、锚点校验、Retained 合并去重及幂等性。
@@ -825,7 +833,7 @@ S: 环境变量必须为 UTF-8 locale，LC_ALL=C 会让中文提交失败 @runTo
 S: Copy 必须从仓库 URL 重新 checkout，cp -r 会带走 .svn 使修订相同 @Copy
 
 ## cli/internal/source/svnsrc/internal_test.go 2f3dfc14f99b
-F!: 白盒测试 svnsrc 包内纯函数，钉住解析、路
+F: 白盒测试 svnsrc 包内纯函数，钉住解析口径、路径校验与失败分支。
 A: TestParseSvnversion(t *testing.T); TestBaselineMatches(t *testing.T); TestWithDefaultTimeout(t *testing.T); TestParseStatusXML(t *testing.T); TestRunTool_FailureModes(t *testing.T); TestRepo_AbsPathRejectsEscapes(t *testing.T); TestDigestOfPath_NonRegularFile(t *testing.T); TestOpen_WithoutPATH(t *testing.T); TestDigestOfPath_StatError(t *testing.T)
 S: 越界路径必须在读盘前被拒，isFile/isDir 须退化为 false @absPath
 S: 非普通文件与取不到 stat 必须报错，不存在路径返回空摘要 @digestOfPath
@@ -836,7 +844,7 @@ A: TestPerf(t *testing.T)
 S: 默认跳过，须设 IDX_SVN_PERF=1 才运行，避免拖慢常规测试 @TestPerf
 
 ## cli/internal/source/svnsrc/svnsrc.go 61fa45c851fa
-F!: svn 工作副本的 Source 后端，负责快照枚举
+F: svn 工作副本的 Source 后端，用 svnversion 最大修订做 src_id，枚举快照文件并判定覆盖。
 A: Repo struct; Open(ctx context.Context, dir string) (*Repo, error); Repo.Root() string; Repo.URL() string; Repo.Kind() source.Kind; Repo.StateDir() string; Repo.Identify(ctx context.Context) (string, error); Repo.Files(ctx context.Context, rev string) ([]source.FileMeta, error); Repo.Changed(ctx context.Context, idx source.Indexed) ([]string, error); Repo.CoveredBy(ctx context.Context, idx source.Indexed, covered []string) (bool, error); Repo.Read(ctx context.Context, rev, path string) ([]byte, error)
 
 ## cli/internal/source/svnsrc/svnsrc_test.go e296c5b107d9
@@ -851,7 +859,7 @@ A: TestRacy冷路径_clone态两条路径结论一致(t *testing.T); Test缓存�
 S: 克隆必须用 file:// 而非默认 --local，否则硬链不可达对象会让缺陷隐形 @gitClone
 
 ## cli/internal/statcache/statcache.go 31c619e8a979
-F!: 只证伪的 stat 缓存，跳过哈希加速 diff，
+F: 只用于证伪的 stat 缓存，跳过哈希加速 git diff，命中需四项全等且出 racy 窗口。
 A: Record struct; Cache struct; Open(path string, kind indexfile.Kind) (*Cache, error); Cache.Lookup(path string) (Record, bool); Cache.Put(r Record); Cache.Save() error; Cache.Unchanged(path string, size, mtime int64, baseline string, now time.Time, granularity time.Duration) bool; FileSystemMTimeGranularity(dir string) (time.Duration, error); Hash(path string, kind indexfile.Kind) (string, error)
 S: 摘要算法随 src_kind 变，git 存 blob sha1、svn/dir 存 sha256，两者不可混比 @Hash
 S: 符号链接按 blob 语义存 readlink 结果，绝不跟随链接读目标 @Hash
@@ -861,11 +869,11 @@ F: 测试 statcache 的读写与哈希行为。
 A: TestOpen_不存在的文件返回空缓存(t *testing.T); TestOpen_路径为空或kind未知时报错(t *testing.T); TestOpen_读取错误必须上抛(t *testing.T); TestOpen_畸形行跳过(t *testing.T); TestSave_父目录不存在时自建(t *testing.T); TestCache零值可用(t *testing.T); TestSave_目录不可写时报错(t *testing.T); TestSave_格式冻结且按路径排序(t *testing.T); TestSave_原子替换不留tmp(t *testing.T); TestSave_失败路径(t *testing.T); TestUnchanged_四项全等逐项证伪(t *testing.T); TestUnchanged_摘要按基线长度前缀比对(t *testing.T); TestUnchanged_racy窗口内必须重新哈希(t *testing.T); TestFileSystemMTimeGranularity(t *testing.T); TestHash_git与lsTree同源(t *testing.T); TestHash_dir与svn用sha256(t *testing.T)…（另有 1 个声明，见源文件）
 
 ## cli/internal/tomlx/tomlx.go 21118887ae38
-F!: 解析 config.toml 与 .idx.toml 的 TOML 子
+F: 最小 TOML 子集扫描器，为 config.toml 与 .idx.toml 提供带行号的解析。
 A: Kind int; KindString Kind = iota; KindInt; KindBool; KindStringArray; ArrayItem struct; Item struct; Section struct; Doc struct; Error struct; Error.Error() string; Scan(text string) ([]Item, error); Parse(text string) (Doc, error)
 
 ## cli/internal/tomlx/tomlx_test.go 80363fcd636a
-F: tomlx 解析器测试集，钉住形状、错误行号与子集边界。
+F: tomlx 解析器测试集，钉住解析形状、错误行号与 TOML 子集边界。
 A: TestParse_Shape(t *testing.T); TestParse_ScanIsThinWrapper(t *testing.T); TestParse_CommentsAndWhitespace(t *testing.T); TestParse_StringEscapes(t *testing.T); TestParse_StringArray(t *testing.T); TestParse_CRLF(t *testing.T); TestParse_Values(t *testing.T); TestParse_SyntaxErrors(t *testing.T); TestParse_ArraySectionInstances(t *testing.T); TestError_Format(t *testing.T); TestParse_KeyCharacters(t *testing.T)
 S: 期望行号须独立手数，不得用被测实现反推 @TestParse_Shape
 S: 期望行号须手数或独立工具得出，不得从被测实现反推 @wantSections
@@ -879,8 +887,8 @@ S: 改动 Version 等于声明一次发布，开发期提交不得修改 @Versio
 F: 教 agent 用 idx 命令读项目索引并判读新鲜度裁决。
 S: 密钥只在 DSH 凭据库，直接跑 build/sync 会 401 退出 @DEEPSEEK_API_KEY
 
-## plugin/dsh-idx/README.md 041fe5a5d56e
-F: 按工作区接入 idx 索引，注册原生工具与提示段
+## plugin/dsh-idx/README.md e9c2b7630b3f
+F: 按工作区接入 idx 索引，注册原生工具与提示段，回合结束按预算自动同步。
 S: 家目录与文件系统根必须拒绝自动启用，否则覆盖集合过大且按文件计费 @normalizeRoot
 S: 家目录与文件系统根拒绝自动启用，建索引按文件计费 @normalizeRoot
 
@@ -889,32 +897,32 @@ F: 将 dsh-idx 的 host 半边插入 profile 的 host 组合，client 半边由 
 S: 新增条目 id 必须与 package.json 的 dsh.client 声明一致，否则 client 半边不会加载 @id
 
 ## plugin/dsh-idx/lib/agentbind.js b4329eed1969
-F!: 按 agent 绑定 idx 配置，注册提示段与工具
-R: plugin/dsh-idx/lib/prompt.js, plugin/dsh-idx/lib/scope.js, plugin/dsh-idx/lib/tools.js, [[plugin/dsh-idx/lib/index.js]]
+F: 将 idx 配置绑定到 agent，注册提示段与三个原生工具，并负责幂等重绑与回收。
+R: plugin/dsh-idx/lib/prompt.js, plugin/dsh-idx/lib/scope.js, plugin/dsh-idx/lib/tools.js, [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/test/agentbind.test.js]]
 A: export function effectiveCwdOf(ctx, agent); export function createAgentBinder({ ctx, store, cli, definePromise = Promise.resolve((tool) => tool), logger })
 S: 插件卸载不会自动销毁 agent.ctx 上的注册，必须靠 disposeAll 清账 @disposeAll
 
 ## plugin/dsh-idx/lib/budget.js e1ccc4ba3f57
-F!: 按工作区估算并落盘每日花费账，为预算守卫
-R: [[plugin/dsh-idx/lib/freshness.js]], [[plugin/dsh-idx/lib/index.js]]
+F: 按工作区估算并落盘每日花费账，为预算守卫提供上界判断与记账。
+R: [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/lib/rpc.js]], [[plugin/dsh-idx/test/budget.test.js]]
 A: export const PRICE_PER_MTOK = Object.freeze({ input: 1, output: 4 }); export const BUDGET_VERSION = 2; export function estimateCostYuan({ tokensIn = 0, tokensOut = 0 } = {}); export function createBudget({ dshHome, logger, now = () => new Date() } = {})
 S: 临时文件名需带 pid 与自增序号，否则并发写撞名 rename 报 ENOENT @tmpSeq
 
 ## plugin/dsh-idx/lib/client.js c7eb7b3d509c
-F!: 设置页索引面板的浏览器端界面，渲染工作区
+F: 设置页索引面板的浏览器端界面，渲染工作区卡片并调用面板 RPC。
 R: [[plugin/dsh-idx/test/client.test.js]]
 A: exports.apply = apply; exports.inject = ['slots']; exports.__logic = { shortenPath, baseName, shortTime, money, MODES, summarizeLog }
 
 ## plugin/dsh-idx/lib/config.js 28ddf50ae5a1
-F!: 负责 dsh-idx 全局与项目两级配置的读取合
-R: plugin/dsh-idx/lib/scope.js, [[plugin/dsh-idx/lib/index.js]]
+F: 负责 dsh-idx 全局默认与项目覆盖两级配置的读取合并及原子写入。
+R: plugin/dsh-idx/lib/scope.js, [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/test/agentbind.test.js]]
 A: export const CONFIG_VERSION = 1; export const MODES = Object.freeze(['off', 'manual', 'auto']); export const DEFAULT_ENTRY = Object.freeze({ mode: 'off', shared: false, autoSync: true, dailyBudgetYuan: 5, maxFilesPerTurn: 100, }); export const DEFAULT_MODE = 'off'; export function normalizeEntry(raw, where = 'workspace'); export function mergeEntries(base, over, where = 'project'); export function createConfigStore({ dshHome, logger } = {})
 S: 项目层只覆盖显式写过的字段，缺省值不得物化，否则删除显式配置失效 @mergeEntries
 S: 项目层只覆盖显式写过的字段，缺省值不能物化，否则删除显式配置失去意义 @mergeEntries
 
-## plugin/dsh-idx/lib/freshness.js b5144bf10fa1
+## plugin/dsh-idx/lib/freshness.js 90593010833b
 F: 回合结束时按漂移与预算决定是否自动同步索引，并管理降级状态。
-R: plugin/dsh-idx/lib/budget.js, plugin/dsh-idx/lib/idxcli.js, plugin/dsh-idx/lib/rootlock.js, [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/test/freshness.test.js]]
+R: plugin/dsh-idx/lib/budget.js, plugin/dsh-idx/lib/idxcli.js, plugin/dsh-idx/lib/rootlock.js, [[plugin/dsh-idx/lib/index.js]]
 A: export const DEGRADE_AFTER = 3; export const YUAN_PER_FILE = 0.006; export function createFreshness({ store, cli, credentials, budget, logger, lock = createRootLock(), log })
 
 ## plugin/dsh-idx/lib/hint.js 3f83cad3b700
@@ -924,11 +932,12 @@ A: export const HINT_CAP = 12; export const STATUS_TTL_MS = 60_000; export const
 S: 提示去重账本按 agent 对象弱引用存储，root 变化即重置，勿改为按 root 全局共享 @seenByAgent
 S: 注入前必须跳过已带 value 的 decision，否则会覆盖下游替换结果 @inject
 
-## plugin/dsh-idx/lib/idxcli.js 819203ea46be
-F!: 封装 idx 二进制的 spawn 调用层，统一超时
-R: [[plugin/dsh-idx/lib/freshness.js]], [[plugin/dsh-idx/lib/index.js]]
-A: export const TIMEOUTS = Object.freeze({ status: 30_000, read: 30_000, verify: 60_000, sync: 15 * 60_000, build: 60 * 60_000, }); export function defaultBinPath({ env = process.env, home = homedir() } = {}); export async function resolveCredential(source, name = 'DEEPSEEK_API_KEY'); export async function credentialEnv(source, name = 'DEEPSEEK_API_KEY'); export function parseSyncSummary(text); export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn } = {})
+## plugin/dsh-idx/lib/idxcli.js 2f8be4f85c7e
+F: 封装 idx 二进制的 spawn 调用层，统一超时、退出码语义与凭据注入。
+R: [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/lib/rpc.js]]
+A: export const TIMEOUTS = Object.freeze({ status: 30_000, read: 30_000, verify: 60_000, sync: 15 * 60_000, build: 60 * 60_000, }); export function defaultBinPath({ env = process.env, home = homedir() } = {}); export const REQUIRED_F_TRUNCATE_LIMIT = 100; export function checkCapabilities(meta); export async function resolveCredential(source, name = 'DEEPSEEK_API_KEY'); export async function credentialEnv(source, name = 'DEEPSEEK_API_KEY'); export function parseSyncSummary(text); export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn } = {})
 S: 凭据服务须传 getter 现取，apply 时可能尚未注册 @resolveCredential
+S: 同步/建索引前须校验二进制 F 闸门能力，缺失即拒绝 @ensureCapabilities
 
 ## plugin/dsh-idx/lib/index.js 4a5c96cc1c4a
 F: 插件入口，按工作区配置为 agent 注册 idx 工具与提示，并接线 RPC、自动同步与读提示。
@@ -943,19 +952,20 @@ A: export const LOG_KINDS = Object.freeze(['build', 'sync', 'error', 'note', 'dr
 
 ## plugin/dsh-idx/lib/prompt.js 173bcc5b7b3f
 F: 为 idx 索引生成稳定的 system prompt 提示段文本，供模型了解只读工具用法。
+R: [[plugin/dsh-idx/lib/agentbind.js]], [[plugin/dsh-idx/test/agentbind.test.js]]
 A: export const SECTION_NAME = 'idx:index'; export const SECTION_ORDER = 300; export function buildSectionText({ root })
 S: 段文本必须保持稳定，任何变动都会使整段前缀缓存作废 @buildSectionText
 S: 段内不得写入 CLEAN/STALE 或覆盖文件数等每次同步会变的值 @buildSectionText
 
 ## plugin/dsh-idx/lib/rootlock.js 924a992294c0
 F: 提供项目根级互斥锁，确保同一仓库同时只有一个同步或建索引进程。
-R: [[plugin/dsh-idx/lib/freshness.js]], [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/test/freshness.test.js]], [[plugin/dsh-idx/test/rootlock.test.js]]
+R: [[plugin/dsh-idx/lib/index.js]], [[plugin/dsh-idx/lib/rpc.js]], [[plugin/dsh-idx/test/rootlock.test.js]]
 A: export function createRootLock()
 S: release 必须传入与获取时相同的 owner，否则锁不会被释放 @release
 S: tryAcquire 不等待不排队，拿不到须由上层决定重试或提示 @tryAcquire
 
 ## plugin/dsh-idx/lib/rpc.js 021a6852992b
-F!: 面板 RPC 方法表与路由注册，管配置读写、
+F: 面板 RPC 方法表与同源路由注册，管工作区配置、同步/建索引后台任务与删除。
 R: plugin/dsh-idx/lib/budget.js, plugin/dsh-idx/lib/idxcli.js, plugin/dsh-idx/lib/rootlock.js, plugin/dsh-idx/lib/scope.js, plugin/dsh-idx/lib/state.js, [[plugin/dsh-idx/lib/index.js]]
 A: export const RPC_PATH = '/api/idx/rpc'; export function createRpcMethods({ ctx, store, cli, budget, freshness, credentials, onConfigChanged, logger, lock = createRootLock(), log, removeState = removeStateDir }); export function registerRpcSurface({ ctx, methods, logger })
 S: 后台任务记账须在任务内完成，不能放在 HTTP 请求生命周期里 @runSyncJob
@@ -963,18 +973,20 @@ S: 删除工作区后项目层 .dsh/idx.json 仍可生效，须如实回报 @eff
 
 ## plugin/dsh-idx/lib/scope.js 309c7e006b63
 F: 判定项目根并拦截过宽根目录，为插件自动启用提供安全闸。
-R: [[plugin/dsh-idx/lib/config.js]], [[plugin/dsh-idx/test/scope.test.js]]
+R: [[plugin/dsh-idx/lib/agentbind.js]], [[plugin/dsh-idx/lib/config.js]], [[plugin/dsh-idx/lib/rpc.js]], [[plugin/dsh-idx/test/config.test.js]], [[plugin/dsh-idx/test/scope.test.js]]
 A: export function normalizeRoot(path); export function projectRootOf(cwd, { exists = existsSync } = {}); export function assertSafeRoot(root, { home = homedir() } = {}); export function looksVersioned(root)
 S: 无标记时须返回规范化后的 cwd 本身，不能返回空或上层目录 @projectRootOf
 
 ## plugin/dsh-idx/lib/state.js 8fec253bd28f
-F!: 定位并删除工作区本地索引状态目录，供面板
+F: 定位并删除工作区本地索引状态目录，供面板删除工作区使用。
+R: [[plugin/dsh-idx/lib/rpc.js]], [[plugin/dsh-idx/test/state.test.js]]
 A: export async function stateDirOf(root, { git = runGit } = {}); export async function removeStateDir(root, { git = runGit } = {})
 S: 状态目录基名只允许 idx 或 .idx，定位出错时须跳过而非递归删除 @removeStateDir
 S: git 仓库若 .idx.toml 声明 backend="dir"，状态目录是 <root>/.idx 而非 git 目录下 @declaresDirBackend
 
 ## plugin/dsh-idx/lib/tools.js 1bdc19d69a7d
 F: 定义 idx_status/idx_read/idx_verify 三个原生工具的模型侧契约与文本渲染。
+R: [[plugin/dsh-idx/lib/agentbind.js]], [[plugin/dsh-idx/test/agentbind.test.js]]
 A: export const TOOL_NAMES = Object.freeze({ status: 'idx_status', read: 'idx_read', verify: 'idx_verify', }); export function renderStatus(data); export function createToolDefinitions({ root, cli, define = (tool) => tool })
 S: 工具不抛异常表达业务结果，未建索引与漂移须作为文本返回 @execute
 S: 状态文本须声明只比提交不含未提交改动，否则模型误读为新鲜 @renderStatus
@@ -986,7 +998,7 @@ F: 提供 idx 插件在英文环境下的界面标题与功能描述文案。
 F: 提供 idx 插件的中文元数据，声明标题与按工作区开关索引的说明。
 
 ## plugin/dsh-idx/package.json b1aba018595b
-F: dsh-idx 插件包元数据与导出入口
+F: dsh-idx 插件包元数据与导出入口，声明 web 客户端注入与打包补丁。
 S: dsh.client.inject 列出的两个 UI 包名改动需与宿主实际包名一致，写错不会报错只是插槽静默失效 @inject
 
 ## plugin/dsh-idx/test/agentbind.test.js cbf6ffa13239
@@ -1006,15 +1018,15 @@ R: plugin/dsh-idx/lib/client.js
 F: 测试配置模块的归一化与读写删行为。
 R: plugin/dsh-idx/lib/scope.js
 
-## plugin/dsh-idx/test/freshness.test.js f227277521b5
-F: 校验回合末新鲜度自动同步的降级与记账行为。
+## plugin/dsh-idx/test/freshness.test.js 5a9ce80bdfd4
+F: 校验回合末新鲜度自动同步的降级、单飞与记账行为。
 R: plugin/dsh-idx/lib/freshness.js, plugin/dsh-idx/lib/rootlock.js
 
 ## plugin/dsh-idx/test/hint.test.js 838f7c64c084
 F: 为 read 工具结果追加索引提示的测试，覆盖去重与缓存行为。
 
-## plugin/dsh-idx/test/idxcli.test.js cce77999eaee
-F: 测试 idxcli 的汇总解析、退出码与凭据解析。
+## plugin/dsh-idx/test/idxcli.test.js 742fe35e4dc3
+F: 为 idxcli 模块提供单元测试，覆盖汇总行解析与 status/sync 退出码及凭据解析。
 R: plugin/dsh-idx/lib/idxcli.js
 S: run 的 spawn 同步抛错路径须返回 code -1，避免引用未初始化 timer @spawnImpl
 
@@ -1028,14 +1040,15 @@ F: 验证根锁的互斥与按持有者释放语义，确保同根单持有、�
 R: plugin/dsh-idx/lib/rootlock.js
 S: release 必须校验持有者身份，否则会误删他人锁 @release
 
-## plugin/dsh-idx/test/rpc.test.js 99faeddf9f74
-F!: 为 RPC 方法表提供纯逻辑单元测试，覆盖校
+## plugin/dsh-idx/test/rpc.test.js 5023ddf433fc
+F: 为 RPC 方法表提供纯逻辑单元测试，覆盖校验、字段白名单与后台任务单飞。
 R: plugin/dsh-idx/lib/budget.js, plugin/dsh-idx/lib/config.js, plugin/dsh-idx/lib/freshness.js, plugin/dsh-idx/lib/rootlock.js, plugin/dsh-idx/lib/rpc.js, plugin/dsh-idx/lib/scope.js
+S: 测试依赖假 cli 的 meta.capabilities 能力守卫，缺失时 freshness 会拒绝同步 @capabilities
 
 ## plugin/dsh-idx/test/scope.test.js ad5b4c1a56fd
 F: 测试 scope 模块的项目根解析、根目录安全校验与路径规范化行为。
 R: plugin/dsh-idx/lib/scope.js
 
 ## plugin/dsh-idx/test/state.test.js 22f0e8d89ee0
-F: 测试状态目录解析与清理的边界行为。
+F: 测试 stateDirOf 与 removeStateDir 的目录解析、git 探测与清理边界。
 R: plugin/dsh-idx/lib/state.js
