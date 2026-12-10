@@ -11,6 +11,9 @@
 # 本地实验产物
 /tmp/
 .DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
 
 # 密钥永不入库（本机实测用的 key 放这里时也一并忽略）
 apiKey.txt

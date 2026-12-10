@@ -1,7 +1,7 @@
 # CI：与本地 `make check` 同源。
 #
-# ⚠️ 仓库当前**没有配置远端**，本文件要等 push 到 GitHub 之后才会被执行；
-# 在那之前，等价命令由仓库根的 `make check` 在本地跑。
+# 推送到 GitHub 后由 Actions 执行；在仓库还没有远端时，等价命令由仓库根的
+# `make check` 在本地跑（两边逐条对应，见 Makefile）。
 name: CI
 
 on:

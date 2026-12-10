@@ -41,4 +41,4 @@ make plugin-test    # 只跑插件
 ## 许可
 
 - `cli/`：Apache-2.0（见根目录 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)）。
-- `plugin/dsh-idx/`：MIT（见该目录 `package.json` 的 `license` 字段）。
+- `plugin/dsh-idx/`：MIT（见该目录 [`LICENSE`](plugin/dsh-idx/LICENSE) 与 `package.json` 的 `license` 字段）。
