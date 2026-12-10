@@ -88,7 +88,8 @@ func usage(w io.Writer) {
 用法：
   idx status  [--repo P] [--why] [--excluded] [--worktree]   漂移报告（零模型、零网络）
   idx read    [--repo P] <path>...                           读条目：新鲜度先于内容
-  idx verify  [--repo P] [--quiet]                           门禁语义：有漂移 exit 1
+  idx verify  [--repo P] [--quiet] [--release]               门禁语义：有漂移 exit 1；
+                                                              --release 追加发布检查（F! 截断须为 0）
   idx sync    [--repo P] [--all] [--rev R]                   增量：只处理漂移文件
   idx build   [--repo P] [--rev R]                           全量重建
   idx init    [--repo P] [--hook] [--hook=off] [--agents=off]

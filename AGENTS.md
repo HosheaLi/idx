@@ -11,7 +11,11 @@
 ## 完成判据
 
 - 代码改动：仓库根 `make check` 通过（= `cli/` 的 fmt/vet/doc-check/test + 插件的 `node --test`）。
+- 发布前：`make release-check` 通过（= `make check` + `idx verify --release`，后者要求 `INDEX.md` 里
+  `F!` 截断为 0）。`GATE 丢弃` 的历史累计不是发布阻断条件。
 - 提交前 `idx_verify` 返回 exit 0；有漂移按它的明细处理，别靠重跑索引把门禁刷绿。
+- 改了 `cli/` 的索引生成逻辑后必须 `make install`：插件调的是 `~/go/bin/idx`，
+  不重装就会用旧二进制写 `INDEX.md`（2026-12-10 的 16 条 `F!` 截断事故即此）。
 
 > 本仓库的代码索引在根目录 `INDEX.md`（唯一正确性来源），覆盖 `cli/` 与 `plugin/`：
 > 读它用 `idx read <path>`（第一行是新鲜度，路径如 `cli/internal/cmd/cli.go`），

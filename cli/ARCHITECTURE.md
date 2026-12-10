@@ -20,8 +20,10 @@ idx status  [--repo P] [--json] [--why] [--excluded] [--worktree]
                                         --excluded 出排除明细（§9.1.2），
                                         --worktree 额外比对工作区（§3.4，可能慢）
 idx read    [--repo P] <path>...         读条目：新鲜度先于内容输出
-idx verify  [--repo P] [--quiet] [--deep] 门禁语义：有漂移 exit 1（可进 pre-commit）；
-                                         --deep 逐条检查不变量（只机械断言 I1/I2/I3）
+idx verify  [--repo P] [--quiet] [--deep] [--release]
+                                         门禁语义：有漂移 exit 1（可进 pre-commit）；
+                                         --deep 逐条检查不变量（只机械断言 I1/I2/I3）；
+                                         --release 追加发布检查：F! 截断必须为 0（不进 pre-commit）
 idx sync    [--repo P] [--all] [--rev R] 增量：只处理漂移文件；--rev 指定要索引的提交
 idx build   [--repo P] [--rev R]         全量重建
 idx repos                                多仓库总览

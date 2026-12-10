@@ -7,6 +7,7 @@ import (
 
 	"github.com/HosheaLi/idx/internal/coverage"
 	"github.com/HosheaLi/idx/internal/drift"
+	"github.com/HosheaLi/idx/internal/entry"
 	"github.com/HosheaLi/idx/internal/indexfile"
 )
 
@@ -41,9 +42,22 @@ type statusEnvelope struct {
 	Meta    statusMeta  `json:"meta"`
 }
 
-// statusMeta 目前只有版本号：schema 一改就加一，消费者据此拒绝不认识的形状。
+// statusMeta 目前只有版本号与能力声明：schema 一改就加一，消费者据此拒绝不认识的形状。
+//
+// Capabilities 是**追加字段**（2026-12-10）：消费者必须容忍它缺失（那正说明
+// 调用的是旧二进制），不能把它当成必填。
 type statusMeta struct {
-	Version int `json:"version"`
+	Version      int              `json:"version"`
+	Capabilities capabilitiesJSON `json:"capabilities"`
+}
+
+// capabilitiesJSON 是当前二进制在"索引产物语义"上的能力声明。
+//
+// FTruncateLimit 对应 entry.MaxFWidth：插件在自动/手动同步前断言它 ≥100，
+// 否则拒绝写 INDEX.md——旧口径（D22 的 40/55）会把 F 截成残句，而这种数据
+// 一旦写进标记就会跨提交保留下来（C0 路径原样复用旧正文）。
+type capabilitiesJSON struct {
+	FTruncateLimit int `json:"f_truncate_limit"`
 }
 
 // statusData 是 §8.2 的 data，字段顺序即输出顺序（J7）。
@@ -121,7 +135,12 @@ func writeStatusJSON(w io.Writer, data *statusData, errText *string) error {
 		Success: errText == nil,
 		Data:    data,
 		Error:   errText,
-		Meta:    statusMeta{Version: statusJSONVersion},
+		Meta: statusMeta{
+			Version: statusJSONVersion,
+			// 能力声明与生成侧共用同一个常量：插件断言"≥100"就是在断言
+			// 这套二进制不会再把 F 截成 D22 的 40 宽残句。
+			Capabilities: capabilitiesJSON{FTruncateLimit: entry.MaxFWidth},
+		},
 	}
 	// MarshalIndent 的错误分支在字段只有 string/int/切片时不可达（与 FormatMarker 同一条
 	// 理由保留它）：字段类型将来一变，吞掉 error 就会静默输出半份 JSON。

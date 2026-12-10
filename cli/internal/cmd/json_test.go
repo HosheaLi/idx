@@ -90,6 +90,10 @@ func firstLines(s string, n int) string {
 }
 
 // 信封骨架 + meta.version（§8.1）。meta 的 version 是 1。
+//
+// meta.capabilities 是 2026-12-10 追加的**能力声明**：插件用 f_truncate_limit
+// 判断手里的二进制是不是 P9 之前的旧口径（旧口径会把 F 截成 40 宽残句）。
+// 契约值钉死成 100（字面量），改它等于改 §8.1，必须同时改文档与插件断言。
 func checkEnvelope(t *testing.T, env map[string]any, wantSuccess bool) {
 	t.Helper()
 	success, ok := env["success"].(bool)
@@ -105,6 +109,13 @@ func checkEnvelope(t *testing.T, env map[string]any, wantSuccess bool) {
 	}
 	if v := jsonNum(t, meta, "version"); v != 1 {
 		t.Errorf("meta.version = %d，期望 1", v)
+	}
+	caps, ok := meta["capabilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("meta.capabilities 应是对象，实际 %#v", meta["capabilities"])
+	}
+	if v := jsonNum(t, caps, "f_truncate_limit"); v != 100 {
+		t.Errorf("meta.capabilities.f_truncate_limit = %d，期望 100（P9 硬上限）", v)
 	}
 	if wantSuccess {
 		if env["error"] != nil {
@@ -533,7 +544,10 @@ const cleanGolden = `{
   },
   "error": null,
   "meta": {
-    "version": 1
+    "version": 1,
+    "capabilities": {
+      "f_truncate_limit": 100
+    }
   }
 }
 `

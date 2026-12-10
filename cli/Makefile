@@ -3,9 +3,19 @@
 
 GO ?= go
 
-.PHONY: all check fmt vet test doc-check cover build perf clean
+.PHONY: all check release-check install fmt vet test doc-check cover build perf clean
 
 all: check
+
+# release-check：发布前的索引产物检查（退出码由 idx verify --release 决定）。
+# 必须在**仓库根**上跑：插件/CLI 在仓库根建索引，这里用 --repo 指过去。
+release-check: build
+	$(GO) run ./cmd/idx verify --release --repo "$(CURDIR)/.."
+
+# install：装进 $(go env GOPATH)/bin，插件的 defaultBinPath 默认调那里。
+# 改完引擎不装，插件仍会用旧二进制（F 截断口径可能过时）写 INDEX.md。
+install:
+	$(GO) install ./cmd/idx ./cmd/idx-mcp
 
 # check 是提交前的最小闭环：格式 + 静态检查 + **文档事实一致性** + 全量测试。
 check: fmt vet doc-check test

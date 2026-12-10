@@ -14,7 +14,7 @@
  * @module dsh-idx/freshness
  */
 
-import { resolveCredential } from './idxcli.js';
+import { checkCapabilities, resolveCredential } from './idxcli.js';
 import { createRootLock } from './rootlock.js';
 import { estimateCostYuan } from './budget.js';
 
@@ -162,6 +162,18 @@ export function createFreshness({ store, cli, credentials, budget, logger, lock 
         return { action: 'skip', reason: status.error };
       }
       state.lastStatus = status.data.status;
+      // 二进制过期的拦截放在花钱之前：旧版 idx（P9 之前的 40/55 口径）会把 F
+      // 截成残句写进 INDEX.md，而 C0 路径会原样复用这些残句——自动同步每回合
+      // 都跑，不拦就等于持续投毒。提示只在错误文案变化时记一次，别把日志刷满。
+      const cap = checkCapabilities(status.meta);
+      if (!cap.ok) {
+        const reason = `自动同步已跳过：${cap.reason}`;
+        if (state.lastError !== reason) {
+          note({ root, kind: 'error', ok: false, source: 'auto', text: reason });
+        }
+        state.lastError = reason;
+        return { action: 'skip', reason };
+      }
       const drift = countDrift(status.data);
       state.lastDrift = drift;
 

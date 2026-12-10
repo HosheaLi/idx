@@ -19,9 +19,21 @@
   "读索引用 `idx read`、更新要花模型钱、`git status` 里的 `M INDEX.md` 属预期"
   放进了 agent 宿主自动注入的那个文件——它此前只写在 ARCHITECTURE §2 的布局里，
   从未实现（PRD T13）。`init` 仍不产生任何 commit（R5）
+- `idx verify --release`：发布检查的追加轴——覆盖谓词通过后再断言 `INDEX.md` 里
+  **`F!` 截断为 0**（旧口径截断留下的残句会被 C0 路径跨提交复用，不重建就永不消失）。
+  有截断 exit 1，未建索引 exit 3；`--deep` 与它互斥。不进 pre-commit。
+- `idx status --json` 的信封新增 `meta.capabilities.f_truncate_limit`（`entry.MaxFWidth`）：
+  调用方据此判断二进制是不是 M5 的 P9 之前的旧口径（40/55，会把 F 截成半句）。
+  这是**追加字段**，`meta.version` 不变；缺失表示调用的是旧二进制，消费者须拒绝写索引。
+- 仓库入口新增 `make install`（装 `idx` / `idx-mcp` 到 `$(go env GOPATH)/bin`）与
+  `make release-check`（= `make check` + `idx verify --release`）。
 
 ### 修复
 
+- **插件拒绝用旧口径的 `idx` 二进制写索引**：自动同步与面板手动同步在花钱前先读
+  `status --json` 的 `meta.capabilities.f_truncate_limit`，缺失或 <100 即拒绝写
+  `INDEX.md` 并提示 `make install`。起因是 2026-12-10 的发布检查：索引 CLEAN、门禁全绿，
+  但 16 条 `F` 已被旧二进制（D22 的 40/55）截成残句——而残句会经 C0 路径永久留存。
 - **从子目录调用时锚定到 VCS 根**：`idx init` / `build` / `status` / `repos rm` 现在
   向上寻找 `.git` / `.svn` 标记。此前在 git/svn 仓库的子目录里执行 `idx init` 会把
   `backend = "dir"` 写进子目录，`idx build` 在 svn 子目录里另起一份 `INDEX.md` 与

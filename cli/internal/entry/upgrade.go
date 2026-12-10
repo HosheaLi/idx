@@ -9,7 +9,7 @@ import (
 
 // 两条格式约束的数字与两条闸门列的取值，全部**逐字来自规格**：
 //
-//   - maxFWidth=100：M5 的 P9（2026-11-14）取代了 D22 的 40/55。prompt 里仍请模型
+//   - MaxFWidth=100：M5 的 P9（2026-11-14）取代了 D22 的 40/55。prompt 里仍请模型
 //     按 **40 显示宽度**写（**目标**，质量压力，见 modelfile/prompt.go），代码只设
 //     **硬上限 100**：>100 才触发一次带反馈重写，仍 >100 才按**子句边界**截断。
 //     旧口径把 40 当判据、55 当容忍上限，却在超 55 时截到 40——两刀都切在句子
@@ -19,7 +19,10 @@ import (
 //
 // 它们是**判据**不是偏好：改一个数字就是改规格，且会有测试立刻现形。
 const (
-	maxFWidth     = 100 // F 的显示宽度硬上限：>100 触发唯一一次重写，仍 >100 才按子句截断
+	// MaxFWidth 导出给 `status --json` 的 meta.capabilities：插件据此判断手里的
+	// idx 二进制是不是 P9 之前的旧口径（那会把 F 截成 40 宽残句）。
+	// 数字只能有一份——插件侧断言的是"≥100"，不是这里的字面量。
+	MaxFWidth     = 100 // F 的显示宽度硬上限：>100 触发唯一一次重写，仍 >100 才按子句截断
 	fTargetWidth  = 40  // prompt 里的目标值，只用于失败反馈文案（与 modelfile/promptBase 的 40 同步）
 	maxSLineWidth = 100 // 单条 S 行（含锚点）的显示宽度**闸门**上界（D23 + M5 的 P2）
 	maxSItems     = 2   // S 的条数上界（§6 末 + D23）
@@ -250,10 +253,10 @@ func rewriteForF(ctx context.Context, rw Rewriter, in Input, f string) string {
 // 不判"截断后为空"：truncateAtClause 自己就有下限（落点裁完仍须 ≥ limit/2，
 // 否则退回按宽度截断），所以它返回的永远是一个非空、宽度 ≤limit 的前缀。
 func truncateF(f string) (string, bool, error) {
-	if Width(f) <= maxFWidth {
+	if Width(f) <= MaxFWidth {
 		return f, false, nil
 	}
-	f, _ = truncateAtClause(f, maxFWidth)
+	f, _ = truncateAtClause(f, MaxFWidth)
 	return f, true, nil
 }
 
@@ -274,9 +277,9 @@ var errFNoCJK = errors.New("F 不含 CJK（G3 第 3 步：非中文直接判违�
 // 每文件烧一次重写，而重写几乎不改长度——与 S 的 P2 是同一个发现。
 func fingerprintFailures(f string) []string {
 	var out []string
-	if w := Width(f); w > maxFWidth {
+	if w := Width(f); w > MaxFWidth {
 		out = append(out, fmt.Sprintf(
-			"F 显示宽度 %d 超过硬上限 %d，请压到 %d 附近", w, maxFWidth, fTargetWidth))
+			"F 显示宽度 %d 超过硬上限 %d，请压到 %d 附近", w, MaxFWidth, fTargetWidth))
 	}
 	if n := countMarks(f); n >= 2 {
 		out = append(out, fmt.Sprintf(

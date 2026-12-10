@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { DEGRADE_AFTER, createFreshness } from '../lib/freshness.js';
 
 /** 造一份假依赖：可配置漂移数、预算、凭据与同步结果。 */
-function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay, lock, mode = 'auto' } = {}) {
+function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, syncOk = true, statusOk = true, statusDelay, lock, mode = 'auto', meta = { version: 1, capabilities: { f_truncate_limit: 100 } } } = {}) {
   const calls = { status: 0, sync: 0, record: [] };
   // 漂移数与上限可随时改：真实世界里代码会被提交掉、用户会把上限调大。
   let currentDrift = drift;
@@ -20,7 +20,7 @@ function harness({ drift = 0, maxFilesPerTurn = 8, budgetOk = true, key = true, 
       calls.status += 1;
       if (statusDelay !== undefined) await statusDelay;
       if (!statusOk) return { ok: false, code: 3, error: '未建立索引' };
-      return { ok: true, code: currentDrift === 0 ? 0 : 1, data: { status: currentDrift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: currentDrift }, (_, i) => `f${i}.js`) } };
+      return { ok: true, code: currentDrift === 0 ? 0 : 1, data: { status: currentDrift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: currentDrift }, (_, i) => `f${i}.js`) }, meta };
     },
     async sync() {
       calls.sync += 1;
@@ -64,6 +64,30 @@ test('漂移在上限内：同步一次并记账', async () => {
   assert.equal(calls.sync, 1);
   assert.equal(calls.record.length, 1);
   assert.ok(calls.record[0].spendYuan > 0);
+});
+
+test('二进制能力过期（旧口径）：不调用 sync，记一条可重装的错误', async () => {
+  // 旧二进制没有 meta.capabilities —— 这正是 2026-12-10 那次事故的形态：
+  // 自动同步每回合都把 P9 之前的 40/55 截断写进 INDEX.md。
+  const { freshness, calls, logEntries } = harness({ drift: 3, meta: { version: 1 } });
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'skip');
+  assert.equal(calls.sync, 0);
+  assert.match(res.reason, /make install/);
+  const errors = () => logEntries.filter((e) => e.kind === 'error');
+  assert.equal(errors().length, 1);
+
+  // 同一份过期二进制再跑：错误文案没变，不重复记日志（别把面板刷满）。
+  await freshness.noteTurnEnd('/p');
+  assert.equal(errors().length, 1);
+});
+
+test('二进制能力为旧上限 40：同样拒绝同步', async () => {
+  const { freshness, calls } = harness({ drift: 3, meta: { version: 1, capabilities: { f_truncate_limit: 40 } } });
+  const res = await freshness.noteTurnEnd('/p');
+  assert.equal(res.action, 'skip');
+  assert.equal(calls.sync, 0);
+  assert.match(res.reason, /40/);
 });
 
 test('漂移超上限：不进 sync；连续 3 次后降级', async () => {

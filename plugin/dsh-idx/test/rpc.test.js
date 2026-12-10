@@ -27,7 +27,8 @@ async function harness({ syncDelayMs = 0, changed = 1, removeState, lock: inject
     bin: '/fake/idx',
     available: () => true,
     async status() {
-      return { ok: true, code: drift === 0 ? 0 : 1, data: { status: drift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: drift }, (_, i) => `f${i}.js`), missing: [] } };
+      // meta.capabilities 是自动同步的能力守卫：没有它（旧二进制）freshness 会拒绝同步。
+      return { ok: true, code: drift === 0 ? 0 : 1, data: { status: drift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: drift }, (_, i) => `f${i}.js`), missing: [] }, meta: { version: 1, capabilities: { f_truncate_limit: 100 } } };
     },
     async sync() {
       if (syncDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, syncDelayMs));

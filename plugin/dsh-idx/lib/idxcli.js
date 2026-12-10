@@ -31,6 +31,48 @@ export function defaultBinPath({ env = process.env, home = homedir() } = {}) {
 }
 
 /**
+ * F 闸门硬上限的最低要求（M5 的 P9）：低于它说明二进制还是 D22 的 40/55 口径。
+ *
+ * 为什么插件要断言这个：旧口径会把 F 截成 40 宽残句，而截断结果一旦写进
+ * INDEX.md 就会被 C0 路径原样复用——`idx sync` 只重做变化文件，没人提交就没人
+ * 重生成，残句会跨很多次提交存活。自动同步每回合都跑，不设这道闸等于把
+ * 旧二进制的产物源源不断地写进索引。
+ */
+export const REQUIRED_F_TRUNCATE_LIMIT = 100;
+
+/**
+ * 判断 `idx status --json` 的 meta 是否声明了安全的 F 闸门口径（纯函数）。
+ *
+ * 只认 `meta.capabilities.f_truncate_limit`，**不看** `meta.version`：后者是
+ * 信封 schema 版本，加字段才动它；能力缺失才是"二进制过期"的信号。
+ *
+ * 缺失字段 → 拒绝。旧二进制读到的 `meta` 里没有 capabilities，这正是要拦的形态；
+ * 把"没有声明"当成"默认安全"会让防呆在旧版本上完全失效。
+ *
+ * @param meta - `status --json` 的 meta 对象（可能为 undefined）。
+ * @returns `{ ok: true }` 或 `{ ok: false, reason }`（reason 直接给用户看重装）。
+ */
+export function checkCapabilities(meta) {
+  const limit = meta?.capabilities?.f_truncate_limit;
+  if (typeof limit !== 'number' || !Number.isFinite(limit)) {
+    return {
+      ok: false,
+      reason: 'idx 二进制没有声明 F 闸门能力（meta.capabilities.f_truncate_limit 缺失），'
+        + '它早于 M5 的 P9，会把 F 截成 40 宽残句。请重装：cd cli && make install',
+    };
+  }
+  if (limit < REQUIRED_F_TRUNCATE_LIMIT) {
+    return {
+      ok: false,
+      reason: `idx 二进制的 F 硬上限是 ${limit}，低于要求的 ${REQUIRED_F_TRUNCATE_LIMIT}（P9 口径），`
+        + '同步会把 F 截成半句。请重装：cd cli && make install',
+    };
+  }
+  return { ok: true };
+}
+
+
+/**
  * 解析一个凭据引用。
  *
  * `source` 可以是凭据服务本身，也可以是**返回它的 getter**——插件 apply 时凭据服务
@@ -215,11 +257,29 @@ export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn
       if (parsed?.success !== true || parsed?.data === undefined) {
         return { ok: false, code: res.code, error: 'status --json 的形状不认识', raw: res.stdout };
       }
-      return { ok: true, code: res.code, data: parsed.data };
+      return { ok: true, code: res.code, data: parsed.data, meta: parsed.meta };
     } catch (error) {
       // exit 3（未建立索引）走这里：stderr 是「未建立索引」，stdout 为空。
       return { ok: false, code: res.code, error: (res.stderr || String(error?.message ?? error)).trim() };
     }
+  }
+
+  /**
+   * 写索引前的二进制能力守卫：跑一次 `status --json` 读 `meta.capabilities`。
+   *
+   * 放在 sync/build 内部而不是调用方：面板手动同步与回合末自动同步是两条路径，
+   * 任何"只在一条路径上检查"的写法都会漏掉另一条——而两条路径共用同一个
+   * `~/go/bin/idx`。读不到 status（未建索引、二进制坏了）时**放行**，让
+   * sync/build 自己报真实错误，不要用一个次要检查掩盖主错误。
+   *
+   * @param root - 项目根。
+   * @param options - `{ signal }`。
+   * @returns `{ ok: true }` 或 `{ ok: false, reason }`。
+   */
+  async function ensureCapabilities(root, { signal } = {}) {
+    const st = await status(root, { signal });
+    if (!st.ok) return { ok: true };
+    return checkCapabilities(st.meta);
   }
 
   /**
@@ -253,6 +313,8 @@ export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn
    * @returns `{ ok, code, text, summary }`。
    */
   async function sync(root, { keyEnv, signal } = {}) {
+    const cap = await ensureCapabilities(root, { signal });
+    if (!cap.ok) return { ok: false, code: -1, text: `已拒绝同步：${cap.reason}`, summary: { changed: 0, calls: 0, tokensIn: 0, tokensOut: 0 } };
     const res = await run(['sync'], { root, env: keyEnv, timeoutMs: TIMEOUTS.sync, signal });
     const text = `${res.stdout}${res.stderr ? `\n${res.stderr}` : ''}`;
     return { ok: res.code === 0, code: res.code, text, summary: parseSyncSummary(text) };
@@ -266,6 +328,8 @@ export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn
    * @returns `{ ok, code, text, summary }`。
    */
   async function build(root, { keyEnv, signal } = {}) {
+    const cap = await ensureCapabilities(root, { signal });
+    if (!cap.ok) return { ok: false, code: -1, text: `已拒绝建索引：${cap.reason}`, summary: { changed: 0, calls: 0, tokensIn: 0, tokensOut: 0 } };
     const res = await run(['build'], { root, env: keyEnv, timeoutMs: TIMEOUTS.build, signal });
     const text = `${res.stdout}${res.stderr ? `\n${res.stderr}` : ''}`;
     return { ok: res.code === 0, code: res.code, text, summary: parseSyncSummary(text) };

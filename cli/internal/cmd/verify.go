@@ -30,11 +30,18 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	repo := fs.String("repo", "", "项目路径（默认当前目录）")
 	quiet := fs.Bool("quiet", false, "不输出正文（exit code 不变）")
 	deep := fs.Bool("deep", false, "逐条检查正确性不变量（I1…I9）")
+	release := fs.Bool("release", false, "发布检查：追加断言 F! 截断为 0（不进 pre-commit）")
 	if err := fs.Parse(args); err != nil {
 		return exitUnknown
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "verify 不接受位置参数\n")
+		return exitUnknown
+	}
+	// 两条轴问的是不同的问题（深不变量 vs 发布产物质量），同时给只会让 exit code
+	// 分不清是哪条判的——明确拒绝，而不是悄悄忽略一个。
+	if *deep && *release {
+		fmt.Fprintln(stderr, "verify --deep 与 --release 不能同时使用")
 		return exitUnknown
 	}
 
@@ -57,6 +64,12 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	case drift.BreachNotIndexed:
 		// PRD §8：INDEX.md 不存在 → 放行。否则"没配 key / 离线"的新用户永远无法提交。
 		say("未建立索引：跳过门禁校验（运行 idx build 建立索引）\n")
+		// 但发布检查不能对"没有索引"放行：那样这条检查在真正的发布场景里
+		// 等于不存在（本次事故正是发布时才发现索引被旧口径写坏）。
+		if *release {
+			fmt.Fprintln(stderr, "发布检查需要已建立的索引：INDEX.md 不存在或标记损坏")
+			return exitNoIndex
+		}
 		return exitOK
 	case drift.BreachOverdue, drift.BreachUnverifiable:
 		fmt.Fprintln(stderr, p.verdict.Line)
@@ -102,6 +115,9 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		return exitUnknown
 	}
 	if ok {
+		if *release {
+			return checkRelease(p, stdout, stderr, *quiet)
+		}
 		return exitOK
 	}
 
@@ -113,6 +129,29 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 	say("索引未覆盖到 %s（%s → %s）\n", p.stateWord(), p.marker.SrcID, head)
 	fmt.Fprintln(stderr, "运行 idx sync 更新索引，或 idx build 全量重建")
 	return exitDrift
+}
+
+// checkRelease 是 `idx verify --release` 的追加轴：发布产物里不许有被截断的 F。
+//
+// 为什么单列一条轴而不是塞进覆盖谓词：`F!` 是**条目质量**问题，不是"索引旧了"。
+// 覆盖谓词为真（索引覆盖到 HEAD）时它照样可能存在——2026-12-10 的事故就是
+// 索引 CLEAN、提交门禁全绿，但 16 条 F 已被旧二进制（D22 的 40/55 口径）截成残句。
+// 而 F! 会被 C0 路径原样复用，不重建就永远不会自愈。
+//
+// 不阻断的项只有 S?（模型推断、可人工核实）——它按条数打印出来给发布者看。
+// GATE 的历史累计（rejected.tsv）**也不在这里阻断**：它是历史事实，不代表本次产物
+// 有问题；把它当阻断条件会让任何老仓库永远发不出去。
+func checkRelease(p *project, stdout, stderr io.Writer, quiet bool) int {
+	truncated, uncertain, _ := bodyCounts(p.doc.Entries)
+	if len(truncated) > 0 {
+		fmt.Fprintf(stderr, "发布检查失败：F! 截断 %d 条：%s\n", len(truncated), strings.Join(truncated, ", "))
+		fmt.Fprintln(stderr, "这些 F 是旧口径截断留下的残句；先 `idx sync --all` 重建，再发布")
+		return exitDrift
+	}
+	if !quiet {
+		fmt.Fprintf(stdout, "发布检查通过：F! 截断 0 条（S? 推断 %d 条，不阻断）\n", uncertain)
+	}
+	return exitOK
 }
 
 // runVerifyDeep 执行 `idx verify --deep`（G10）：逐条检查 ARCHITECTURE §8 的不变量。

@@ -4,7 +4,7 @@ import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createIdxCli, parseSyncSummary } from '../lib/idxcli.js';
+import { checkCapabilities, createIdxCli, parseSyncSummary } from '../lib/idxcli.js';
 
 /** 造一个假 idx：按第一个参数输出预设内容与退出码。 */
 async function fakeBin(body) {
@@ -13,6 +13,16 @@ async function fakeBin(body) {
   await writeFile(bin, `#!/bin/sh\n${body}\n`, 'utf8');
   await chmod(bin, 0o755);
   return bin;
+}
+
+/**
+ * 造一个假 idx：`status` 吐给定 meta，其余命令走 body（默认一条可解析的 sync 汇总）。
+ *
+ * 守卫会先跑 `status --json`，所以所有 sync/build 的用例都必须按参数分叉。
+ */
+async function fakeBinWithMeta(meta, body = `echo '已更新索引（增量）：更新 1 新增 0 删除 0 未变 0 | 丢弃 0 | 模型调用 1（缓存命中 0）| tokens 输入 1 / 输出 1'`) {
+  const json = JSON.stringify({ success: true, data: { status: 'CLEAN', stale: [] }, meta });
+  return fakeBin(`if [ "$1" = "status" ]; then printf '%s' ${JSON.stringify(json)}\nexit 0\nfi\n${body}\nexit 0`);
 }
 
 test('parseSyncSummary：解析真实的汇总行', () => {
@@ -28,8 +38,9 @@ test('parseSyncSummary：解析失败时全 0，不猜', () => {
   assert.deepEqual(parseSyncSummary('随便什么'), { changed: 0, calls: 0, tokensIn: 0, tokensOut: 0 });
 });
 
-test('status：exit 1（有漂移）仍是成功，返回 data', async () => {
-  const json = JSON.stringify({ success: true, data: { status: 'STALE', src_kind: 'dir', stale: ['a.js'] } });
+test('status：exit 1（有漂移）仍是成功，返回 data 与 meta', async () => {
+  const meta = { version: 1, capabilities: { f_truncate_limit: 100 } };
+  const json = JSON.stringify({ success: true, data: { status: 'STALE', src_kind: 'dir', stale: ['a.js'] }, meta });
   const bin = await fakeBin(`printf '%s' ${JSON.stringify(json)}\nexit 1`);
   const cli = createIdxCli({ bin });
 
@@ -37,6 +48,7 @@ test('status：exit 1（有漂移）仍是成功，返回 data', async () => {
   assert.equal(res.ok, true);
   assert.equal(res.data.status, 'STALE');
   assert.deepEqual(res.data.stale, ['a.js']);
+  assert.deepEqual(res.meta, meta);
 });
 
 test('status：未建立索引（exit 3）给出 stderr 原文', async () => {
@@ -54,6 +66,66 @@ test('二进制不存在时 available=false，status 仍不抛', async () => {
   assert.equal(cli.available(), false);
   const res = await cli.status('/tmp');
   assert.equal(res.ok, false);
+});
+
+test('checkCapabilities：缺失或旧口径拒绝，≥100 通过', () => {
+  assert.equal(checkCapabilities({ version: 1, capabilities: { f_truncate_limit: 100 } }).ok, true);
+  assert.equal(checkCapabilities({ version: 1, capabilities: { f_truncate_limit: 120 } }).ok, true);
+  assert.equal(checkCapabilities({ version: 1, capabilities: { f_truncate_limit: 40 } }).ok, false);
+  assert.equal(checkCapabilities({ version: 1 }).ok, false);
+  assert.equal(checkCapabilities(undefined).ok, false);
+});
+
+test('sync：二进制没有能力声明（旧口径）→ 拒绝写索引，不动模型', async () => {
+  const bin = await fakeBinWithMeta({ version: 1 });
+  const cli = createIdxCli({ bin });
+
+  const res = await cli.sync('/tmp', {});
+  assert.equal(res.ok, false);
+  assert.equal(res.code, -1);
+  assert.match(res.text, /已拒绝同步/);
+  assert.match(res.text, /make install/);
+  assert.equal(res.summary.calls, 0);
+});
+
+test('sync：能力上限 40（D22 口径）→ 拒绝写索引', async () => {
+  const bin = await fakeBinWithMeta({ version: 1, capabilities: { f_truncate_limit: 40 } });
+  const cli = createIdxCli({ bin });
+
+  const res = await cli.sync('/tmp', {});
+  assert.equal(res.ok, false);
+  assert.match(res.text, /40/);
+  assert.equal(res.summary.changed, 0);
+});
+
+test('sync：能力上限 100 → 放行并正常解析账目', async () => {
+  const bin = await fakeBinWithMeta({ version: 1, capabilities: { f_truncate_limit: 100 } });
+  const cli = createIdxCli({ bin });
+
+  const res = await cli.sync('/tmp', {});
+  assert.equal(res.ok, true);
+  assert.equal(res.summary.calls, 1);
+});
+
+test('build：能力过期同样拒绝建索引', async () => {
+  const bin = await fakeBinWithMeta({ version: 1 });
+  const cli = createIdxCli({ bin });
+
+  const res = await cli.build('/tmp', {});
+  assert.equal(res.ok, false);
+  assert.match(res.text, /已拒绝建索引/);
+});
+
+test('sync：status 读不出来（未建索引）时放行，让 sync 自己报真实错误', async () => {
+  // 守卫是次要检查：不能因为读不到 status 就吞掉 sync 的真实错误。
+  const bin = await fakeBin(`if [ "$1" = "status" ]; then echo '未建立索引' >&2; exit 3; fi
+echo 'sync 真实错误' >&2
+exit 3`);
+  const cli = createIdxCli({ bin });
+
+  const res = await cli.sync('/tmp', {});
+  assert.equal(res.ok, false);
+  assert.match(res.text, /sync 真实错误/);
 });
 
 test('sync：解析账目并透传退出码', async () => {

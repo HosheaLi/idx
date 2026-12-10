@@ -22,12 +22,16 @@
 ## 快速开始
 
 ```bash
-# 引擎：构建与全部检查
-cd cli && make check && go build -o ~/go/bin/idx ./cmd/idx
+# 引擎：构建与全部检查；install 装进 $(go env GOPATH)/bin（插件的默认 IDX_BIN）
+cd cli && make check && make install
 
 # 插件：单测（Node ≥ 22，零第三方依赖）
 cd plugin/dsh-idx && npm test
 ```
+
+> 改了 `cli/` 的索引生成逻辑后**必须重装**（`make install`）：插件调的是
+> `~/go/bin/idx`，不重装就会继续用旧二进制写 `INDEX.md`。插件会拦下能力过期的
+> 二进制（见 [plugin/dsh-idx/README.md](plugin/dsh-idx/README.md#idx-二进制过期会被拒绝)）。
 
 插件是本地目录安装：DSH profile 的 `node_modules/dsh-idx` 指向本仓库的
 `plugin/dsh-idx`，并在 profile 的 `cordis.patch.yml` 里登记该绝对路径。
@@ -37,6 +41,8 @@ cd plugin/dsh-idx && npm test
 
 ```bash
 make check          # = cli 的 make check（gofmt/vet/doc-check/test）+ 插件 node --test
+make release-check  # check + `idx verify --release`（发布产物里 F! 截断必须为 0）
+make install        # 装 idx / idx-mcp 到 $(go env GOPATH)/bin
 make cli-check      # 只跑引擎
 make plugin-test    # 只跑插件
 ```
