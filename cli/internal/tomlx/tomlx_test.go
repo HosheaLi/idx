@@ -213,6 +213,18 @@ func TestParse_StringArray(t *testing.T) {
 	}
 
 	scanErr(t, "ext = [\"a\" \"b\"]\n", 1, "缺少逗号")
+	// 跨行也不能省逗号：`["a"\n"b"]` 不是合法 TOML，静默接受会把两个元素当成一个列表。
+	scanErr(t, "ext = [\"a\"\n\"b\"]\n", 2, "缺少逗号")
+	// 逗号本身可以在下一行——这是合法写法，不能被上面的判据误伤。
+	commaNextLine := mustParse(t, "ext = [\"a\"\n, \"b\"]\n")
+	if !reflect.DeepEqual(commaNextLine.Items[0].Array_, []string{"a", "b"}) {
+		t.Fatalf("Array_ = %q, want [a b]（逗号在下一行是合法写法）", commaNextLine.Items[0].Array_)
+	}
+	// 值之后、逗号之前的行内注释也是合法写法。
+	commentBeforeComma := mustParse(t, "ext = [\"a\" # 注释\n, \"b\"]\n")
+	if !reflect.DeepEqual(commentBeforeComma.Items[0].Array_, []string{"a", "b"}) {
+		t.Fatalf("Array_ = %q, want [a b]（逗号前的行内注释是合法写法）", commentBeforeComma.Items[0].Array_)
+	}
 	scanErr(t, "ext = [,\"a\"]\n", 1, "空项")
 	scanErr(t, "ext = [1]\n", 1, "必须是双引号字符串")
 	scanErr(t, "ext = [\"a\",\n", 1, "数组没有闭合")

@@ -30,7 +30,7 @@
   "version": 1,
   "defaultMode": "off",
   "workspaces": {
-    "/Users/you/code/proj": { "mode": "auto", "shared": false, "autoSync": true, "dailyBudgetYuan": 1, "maxFilesPerTurn": 8 }
+    "/Users/you/code/proj": { "mode": "auto", "shared": false, "autoSync": true, "dailyBudgetYuan": 5, "maxFilesPerTurn": 100 }
   }
 }
 ```
@@ -104,14 +104,14 @@ MCP 与原生注册进的是**同一个** `ctx.tools` 注册表；差别在作�
 
   面板上点「同步」成功后也会立刻解除降级（`freshness.settle`）——手动同步就是"我确认要花这笔钱"。
 - **没有凭据不花钱**：`DEEPSEEK_API_KEY` 从 DSH 凭据库 `ctx.credentials.resolve()` 取，注入子进程 env，不落盘。
-- **成本**：实测每文件约 ¥0.006（2 次计费请求）；`dailyBudgetYuan` 默认 1 元，按上界单价（输入 1 元/M、输出 4 元/M）折算。
+- **成本**：实测每文件约 ¥0.006（2 次计费请求）；`dailyBudgetYuan` 默认 5 元、`maxFilesPerTurn` 默认 100，按上界单价（输入 1 元/M、输出 4 元/M）折算。
 - **账本按工作区分**（`settings/idx-budget.json` v2）：`days[date].byRoot[root]`，上限只跟本工作区的花费比。
   v1 的旧账只有合计、没有归属，读进来按"合计照常显示、分工作区从零起算"处理（不回填假数据，
   所以升级当天，各工作区的"今日已花"会从 0 开始，工具栏的"今日合计"仍是真实值）。
 
 ## 已验证 / 未验证
 
-已验证（`node --test`，109 条）：
+已验证（`node --test`，115 条）：
 
 - 两级配置的合并、原子写、坏 JSON 拒绝覆盖、未知键保留；
 - 项目根识别（`.git` / `.dsh` / 回退 cwd），家目录与根目录的安全闸；
@@ -188,7 +188,7 @@ MCP 与原生注册进的是**同一个** `ctx.tools` 注册表；差别在作�
   删掉的是本机设置，不可撤销：重新添加要重设模式与预算。同步/建索引在跑时按钮禁用；
   若项目层 `.dsh/idx.json` 或全局 `defaultMode` 仍启用该目录，删除会成功但**会明确警告**
   "工具与自动同步仍生效、请把 mode 改成 off"——删清单不等于关掉它；
-- **预算入口**：卡片元信息里的「预算 ¥1.00/天 · 单回合 ≤ 8 个」可点开，就地改这两个闸门
+- **预算入口**：卡片元信息里的「预算 ¥5.00/天 · 单回合 ≤ 100 个」可点开，就地改这两个闸门
   （`setLimits` 只接受这两个字段，改错字段会被拒）；同一行还显示这个工作区**今日已花 / 上限**，
   工具栏的「今日合计」是所有工作区之和；
 - 提示条是**浮层**（`position: fixed` 底部居中，6 秒自动消失、可点 × 关闭），不占流式布局，切换模式时页面不会上下跳；
@@ -252,8 +252,7 @@ pgrep -f idx-mcp          # 期望：无输出（MCP 已被原生取代）
 - id: hmr
   config:
     root:
-      - '/Users/lihaoxuan/code/D03_dsh-workspace-scope'
-      - '/Users/lihaoxuan/code/D08_dsh-idx'
+      - '/Users/you/code/D04_codeIndexingService'   # 本仓库根（插件在 plugin/dsh-idx）
 ```
 
 2026-11-14 实测：改完上面这行后 `touch lib/hint.js`，无需重启，下一次 `read` 就带上了 `[idx]` 提示

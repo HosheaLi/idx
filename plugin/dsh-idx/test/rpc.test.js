@@ -147,6 +147,8 @@ test('syncNow：0 个文件时说「已是最新」，而不是只报一个 0', 
 test('降级 → 手动「同步」成功：降级标记与旧错误文案一起清掉', async () => {
   const { root, methods, freshness, setDrift } = await harness();
   await methods.setMode({ root, patch: { mode: 'auto' } });
+  // 显式钉死上限，避免默认值调整后测试跟着变（漂移 99 本来只对旧默认 8 才超）。
+  await methods.setLimits({ root, patch: { maxFilesPerTurn: 8 } });
   // 连续 3 次漂移超上限 → 自动同步降级停手。
   setDrift(99);
   for (let i = 0; i < 3; i += 1) await freshness.noteTurnEnd(root);

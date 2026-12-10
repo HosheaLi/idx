@@ -105,3 +105,45 @@ test('项目根是家目录时拒绝绑定', async () => {
   assert.equal(await binder.bind(agent), 'manual');
   assert.equal(registered.length, 3);
 });
+
+test('并发 bind 同一 agent：串行执行，不重复注册同名工具', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-idx-bind-race-'));
+  const root = join(dir, 'proj');
+  await mkdir(root, { recursive: true });
+
+  // 延迟读配置，让两次 bind 的重叠窗口稳定出现（对应 cd 与面板改配置同时触发重绑）。
+  const store = {
+    async read() {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { entry: { mode: 'manual' } };
+    },
+  };
+  const binder = createAgentBinder({ ctx: {}, store, cli: fakeCli });
+  const { agent, registered, sections } = fakeAgent({ cwd: root });
+
+  await Promise.all([binder.bind(agent), binder.bind(agent)]);
+  assert.equal(registered.length, 3, '同一个 agent 只能有一套注册（重复注册会 already registered）');
+  assert.equal(sections.length, 1);
+});
+
+test('cwd 移到过宽的根：回收旧注册，不继续指向旧项目', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-idx-bind-unsafe-'));
+  const root = join(dir, 'proj');
+  await mkdir(root, { recursive: true });
+  const store = createConfigStore({ dshHome: join(dir, 'cfg') });
+  await store.write(root, { mode: 'manual' });
+  // 文件系统根被 assertSafeRoot 拒绝；先在配置里给它一条 manual，
+  // 才能走到"安全闸不过"分支（否则前面 mode=off 就先退了）。
+  await store.write('/', { mode: 'manual' });
+
+  const binder = createAgentBinder({ ctx: {}, store, cli: fakeCli });
+  const { agent, registered, sections } = fakeAgent({ cwd: root });
+  await binder.bind(agent);
+  assert.equal(registered.length, 3);
+
+  agent.session.header.cwd = '/';
+  const mode = await binder.bind(agent);
+  assert.equal(mode, 'off');
+  assert.equal(registered.length, 0, '旧注册必须回收，不能继续指向旧项目');
+  assert.equal(sections.length, 0);
+});

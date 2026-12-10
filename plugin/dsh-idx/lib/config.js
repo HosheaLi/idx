@@ -36,8 +36,10 @@ export const DEFAULT_ENTRY = Object.freeze({
   mode: 'off',
   shared: false,
   autoSync: true,
-  dailyBudgetYuan: 1,
-  maxFilesPerTurn: 8,
+  // 2026-12 上调：每天 5 元、单回合 100 个文件。原值 1 元 / 8 个在
+  // 大仓库上会让自动同步长期追不平（漂移 > 上限即降级），实际等于不工作。
+  dailyBudgetYuan: 5,
+  maxFilesPerTurn: 100,
 });
 
 /** 全局默认模式：装上插件不产生任何行为突变。 */
@@ -132,6 +134,17 @@ export function createConfigStore({ dshHome, logger } = {}) {
 
   /** 路径 → { at, value }；1 秒 TTL，写盘后显式失效。 */
   const cache = new Map();
+
+  /**
+   * 串行化全局层的读-改-写。
+   *
+   * 面板可能同时保存两个工作区（「添加」后立刻切模式、两个窗口各改一个根），
+   * 两次 `update` 都先读同一份文档再写回：后写覆盖先写会丢掉前一个工作区的配置，
+   * 同一进程里并发写还会撞同一个 `.tmp` 文件名（rename ENOENT）。
+   * 队列 + 递增临时名让"写整份文档"这件事一次只发生一件。
+   */
+  let queue = Promise.resolve();
+  let tmpSeq = 0;
 
   /**
    * 在 `workspaces` 里找与 `root` 指向同一目录的键。
@@ -292,12 +305,21 @@ export function createConfigStore({ dshHome, logger } = {}) {
   /**
    * 读-改-写全局层：坏 JSON 拒绝覆盖、原子写、保留未知键。
    *
+   * 对外入口走串行队列（见 `queue` 的注释）；`updateOnce` 才是实际实现。
+   *
    * @param mutate - `(doc) => ({ doc, result, dirty? })`，纯函数式改动；
    *   `dirty:false` 表示目标状态已成立，**不写盘**（删除不存在的键就是这种情况）。
    * @returns `mutate` 的 `result`。
    * @throws {Error} 文件坏时。
    */
-  async function update(mutate) {
+  function update(mutate) {
+    const run = () => updateOnce(mutate);
+    queue = queue.then(run, run);
+    return queue;
+  }
+
+  /** update 的实际实现：读盘、应用改动、原子替换。 */
+  async function updateOnce(mutate) {
     const loaded = await loadJson(globalPath);
     if (loaded.error !== undefined) {
       throw new Error(`拒绝覆盖：${globalPath} 不是合法 JSON（${String(loaded.error?.message ?? loaded.error)}）；请先修复这个文件再试`);
@@ -312,7 +334,8 @@ export function createConfigStore({ dshHome, logger } = {}) {
       workspaces: workspacesOf(next),
     };
     await mkdir(dirname(globalPath), { recursive: true });
-    const tmp = `${globalPath}.${process.pid}.tmp`;
+    tmpSeq += 1;
+    const tmp = `${globalPath}.${process.pid}.${tmpSeq}.tmp`;
     await writeFile(tmp, `${JSON.stringify(out, null, 2)}\n`, 'utf8');
     await rename(tmp, globalPath);
     invalidate();

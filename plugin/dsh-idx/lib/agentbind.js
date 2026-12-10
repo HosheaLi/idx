@@ -54,6 +54,14 @@ export function effectiveCwdOf(ctx, agent) {
 export function createAgentBinder({ ctx, store, cli, definePromise = Promise.resolve((tool) => tool), logger }) {
   /** agent.id → { root, dispose }。`dispose` 一次性回收工具与提示段。 */
   const bound = new Map();
+  /**
+   * agent.id → 该 agent 上一条 bind 的收尾 Promise。
+   *
+   * `bind` 中间有 await（读配置、等 definePromise），两次重绑（`cd` 与面板改配置
+   * 同时发生）会交错：两边都看到"还没绑"，于是各自注册一遍同名工具——后一个
+   * 必然抛 already registered，前一次注册则留在半成品状态。按 agent 串行即可。
+   */
+  const pending = new Map();
 
   /**
    * 求某个 agent 的项目根。
@@ -66,12 +74,24 @@ export function createAgentBinder({ ctx, store, cli, definePromise = Promise.res
   }
 
   /**
-   * 绑定一个 agent（幂等）。
+   * 绑定一个 agent（幂等）。同一个 agent 的多次调用按到达顺序串行执行。
    *
    * @param agent - agent 对象。
    * @returns 生效的模式；`off` 表示什么都没注册。
    */
-  async function bind(agent) {
+  function bind(agent) {
+    const id = agent?.id;
+    const previous = pending.get(id) ?? Promise.resolve();
+    const run = () => bindOnce(agent);
+    const next = previous.then(run, run);
+    // 队列只需要"上一笔结束"这个信号，不需要把失败继续传给下一笔；
+    // 调用方拿到的仍是 next（失败会照常上报，由 rebind 记日志）。
+    pending.set(id, next.catch(() => {}));
+    return next;
+  }
+
+  /** bind 的实际实现（串行化见 {@link bind}）。 */
+  async function bindOnce(agent) {
     const root = rootOfAgent(agent);
     if (root === undefined) return 'off';
 
@@ -88,6 +108,12 @@ export function createAgentBinder({ ctx, store, cli, definePromise = Promise.res
 
     const safe = assertSafeRoot(root);
     if (!safe.ok) {
+      // 根从"安全"变成"过宽"（会话 cd 到 ~ 或 /）时，旧注册必须回收：
+      // 否则 agent 仍然拿着上一个项目的工具根，读的是另一个仓库的条目。
+      if (existing !== undefined) {
+        existing.dispose();
+        bound.delete(agent.id);
+      }
       logger?.warn?.(`idx: 跳过 ${root}：${safe.reason}`);
       return 'off';
     }
@@ -148,12 +174,14 @@ export function createAgentBinder({ ctx, store, cli, definePromise = Promise.res
     if (existing === undefined) return;
     existing.dispose();
     bound.delete(agent.id);
+    pending.delete(agent.id);
   }
 
   /** 插件卸载时回收全部注册（agent.ctx 的注册不随插件 fiber 消失）。 */
   function disposeAll() {
     for (const existing of bound.values()) existing.dispose();
     bound.clear();
+    pending.clear();
   }
 
   return { bind, unbind, disposeAll, rootOfAgent, boundCount: () => bound.size };

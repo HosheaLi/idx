@@ -15,6 +15,7 @@ import (
 	"github.com/HosheaLi/idx/internal/indexfile"
 	"github.com/HosheaLi/idx/internal/localcfg"
 	"github.com/HosheaLi/idx/internal/source/gitrepo"
+	"github.com/HosheaLi/idx/internal/source/svnsrc"
 )
 
 // runReposRemove 实现 `idx repos rm [--keep-state] <name|path>...`。
@@ -256,7 +257,13 @@ func repoStateDir(ctx context.Context, path string) (string, error) {
 		}
 		return repo.StateDir(), nil
 	case indexfile.KindSVN:
-		return filepath.Join(root, ".svn", "idx"), nil
+		// detectKind 会向上找到 WC 根的 `.svn`，所以 path 可能是子目录；
+		// 状态目录在 WC 根下，必须让 svnsrc 解析出真实根。
+		repo, err := svnsrc.Open(ctx, path)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(repo.Root(), ".svn", "idx"), nil
 	default:
 		return filepath.Join(root, ".idx"), nil
 	}

@@ -479,7 +479,9 @@ export function registerRpcSurface({ ctx, methods, logger }) {
     }
     const method = payload?.method;
     const args = payload?.args ?? {};
-    const handler = typeof method === 'string' ? methods[method] : undefined;
+    // Object.hasOwn：`methods` 是普通对象，`constructor`/`toString` 这类原型属性
+    // 也是"函数"，直接 `methods[method]` 会把它们当成 RPC 方法执行。
+    const handler = typeof method === 'string' && Object.hasOwn(methods, method) ? methods[method] : undefined;
     if (typeof handler !== 'function') {
       return Response.json({ ok: false, error: `未知方法：${String(method)}` }, { status: 404 });
     }

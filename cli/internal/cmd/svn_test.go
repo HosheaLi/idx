@@ -235,3 +235,36 @@ func (f *svnFixture) readFile(rel string) string {
 	}
 	return string(b)
 }
+
+// TestSVNBackend_子目录调用锚定到工作副本根 钉住根解析：
+// SVN 1.7+ 只在工作副本根放 `.svn`，从子目录执行 build/status 必须指向 WC 根，
+// 而不是把子目录当成一个 dir 项目（那会另写一份子目录里的 INDEX.md/.idx）。
+func TestSVNBackend_子目录调用锚定到工作副本根(t *testing.T) {
+	f := newSVNFixture(t)
+	f.write("src/a.go", "package a\n")
+	f.commit("init")
+
+	sub := filepath.Join(f.root, "src")
+	var out, errb bytes.Buffer
+	if code := Main([]string{"build", "--repo", sub}, &out, &errb); code != exitOK {
+		t.Fatalf("build exit = %d，want 0\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(f.root, indexFileName)); err != nil {
+		t.Fatalf("INDEX.md 应写在 WC 根: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(sub, indexFileName)); err == nil {
+		t.Fatal("子目录里不该出现 INDEX.md")
+	}
+	if _, err := os.Stat(filepath.Join(sub, ".idx")); err == nil {
+		t.Fatal("子目录里不该出现状态目录 .idx")
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := Main([]string{"status", "--repo", sub}, &out, &errb); code != exitOK {
+		t.Fatalf("status exit = %d，want 0\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), "工作副本") {
+		t.Fatalf("svn 裁决行应使用「工作副本」而不是子目录清单：\n%s", out.String())
+	}
+}

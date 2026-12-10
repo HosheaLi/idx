@@ -1,8 +1,10 @@
 package statcache_test
 
 import (
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -510,12 +512,32 @@ func TestHash_读不到时报错(t *testing.T) {
 		t.Error("dir 语义下传入目录同样必须报错")
 	}
 
-	// 悬挂符号链接：Lstat 看得见链接本身，但按 dir 语义打开目标必然失败。
-	dangling := filepath.Join(dir, "dangling.go")
-	if err := os.Symlink("不存在.go", dangling); err != nil {
+	// 符号链接在**所有 backend** 下都是 blob 语义（与 dirsrc/svnsrc 的 digestOf 同源）：
+	// 摘要的是链接目标字符串，不是目标文件内容；悬挂链接也能算出摘要（Readlink 成功）。
+	link := filepath.Join(dir, "link.go")
+	if err := os.Symlink("不存在.go", link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := statcache.Hash(dangling, indexfile.KindDir); err == nil {
-		t.Error("悬挂符号链接必须报错，不能返回空摘要")
+	for _, kind := range []indexfile.Kind{indexfile.KindDir, indexfile.KindSVN, indexfile.KindGit} {
+		got, err := statcache.Hash(link, kind)
+		if err != nil {
+			t.Errorf("Hash(%s, 悬挂符号链接) 失败: %v", kind, err)
+			continue
+		}
+		target, _ := os.Readlink(link)
+		var want string
+		if kind == indexfile.KindGit {
+			// git：blob sha1 与 ls-tree 同源，头部同样要算进摘要。
+			h := sha1.New()
+			fmt.Fprintf(h, "blob %d\x00", len(target))
+			h.Write([]byte(target))
+			want = hex.EncodeToString(h.Sum(nil))
+		} else {
+			sum := sha256.Sum256([]byte(target))
+			want = hex.EncodeToString(sum[:])
+		}
+		if got != want {
+			t.Errorf("Hash(%s, 悬挂符号链接) = %s，期望链接目标 %q 的摘要 %s", kind, got, target, want)
+		}
 	}
 }

@@ -471,6 +471,9 @@ func (c *cursor) parseStringArray(key string) ([]ArrayItem, error) {
 	openLine := c.lineNo()
 	c.col++ // 跳过 [
 	var items []ArrayItem
+	// needComma 记录"上一个值之后还没见到逗号"：TOML 里逗号可以在下一行，
+	// 但**不能不写**。少了它，`["a"\n"b"]` 会被静默解析成两个元素。
+	needComma := false
 	for {
 		c.skipSpaces()
 		if c.atLineEnd() {
@@ -488,6 +491,14 @@ func (c *cursor) parseStringArray(key string) ([]ArrayItem, error) {
 			c.col++
 			return items, nil
 		}
+		if needComma {
+			if c.peek() != ',' {
+				return nil, errAt(c.lineNo(), "%s 的数组项之间缺少逗号", key)
+			}
+			c.col++
+			needComma = false
+			continue
+		}
 		itemLine := c.lineNo()
 		if c.peek() == ',' {
 			return nil, errAt(itemLine, "%s 的数组里有空项（多余的逗号？）", key)
@@ -500,17 +511,25 @@ func (c *cursor) parseStringArray(key string) ([]ArrayItem, error) {
 			return nil, err
 		}
 		items = append(items, ArrayItem{Text: s, Line: itemLine})
+		needComma = true
 
 		c.skipSpaces()
 		if c.atLineEnd() {
-			continue // 逗号或 ] 可以在下一行
+			continue // 逗号或 ] 可以在下一行（但必须出现，由 needComma 把关）
 		}
 		switch c.peek() {
 		case ',':
 			c.col++
+			needComma = false
 		case ']':
 			c.col++
 			return items, nil
+		case '#':
+			// 值之后、逗号之前的行内注释是合法 TOML：把本行剩余部分当注释吃掉，
+			// needComma 保持 true，逗号可以在下一行出现。
+			for !c.atLineEnd() {
+				c.col++
+			}
 		default:
 			return nil, errAt(c.lineNo(), "%s 的数组项之间缺少逗号", key)
 		}

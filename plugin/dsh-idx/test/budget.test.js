@@ -70,3 +70,25 @@ function dayKeyOf(date) {
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+test('createBudget：并发 record 不丢账、不撞临时文件', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-idx-budget-concurrent-'));
+  const budget = createBudget({ dshHome: home });
+
+  // 多个工作区同时同步时，record 会并发进入"读整份账本 → 改 → 写回"。
+  // 串行化之前：同一进程共用 `<path>.<pid>.tmp`，后一个 rename 会 ENOENT；
+  // 即使不撞文件名，后写覆盖先写也会丢掉一笔钱（账本因此不再能拦住超支）。
+  await Promise.all([
+    budget.record({ root: '/p1', spendYuan: 1, calls: 1, files: 1 }),
+    budget.record({ root: '/p2', spendYuan: 2, calls: 2, files: 2 }),
+    budget.record({ root: '/p3', spendYuan: 3, calls: 3, files: 3 }),
+  ]);
+
+  assert.deepEqual(await budget.today(), { spendYuan: 6, calls: 6, files: 6 });
+  const p1 = await budget.todayOf('/p1');
+  const p2 = await budget.todayOf('/p2');
+  const p3 = await budget.todayOf('/p3');
+  assert.equal(p1.spendYuan + p2.spendYuan + p3.spendYuan, 6);
+  assert.deepEqual(p2, { spendYuan: 2, calls: 2, files: 2 });
+  assert.deepEqual(p3, { spendYuan: 3, calls: 3, files: 3 });
+});

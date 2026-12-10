@@ -52,15 +52,15 @@ function normalizeDay(raw) {
   for (const [root, value] of Object.entries(source)) {
     if (value === null || typeof value !== 'object') continue;
     byRoot[root] = {
-      spendYuan: typeof value.spendYuan === 'number' ? value.spendYuan : 0,
-      calls: typeof value.calls === 'number' ? value.calls : 0,
-      files: typeof value.files === 'number' ? value.files : 0,
+      spendYuan: Number.isFinite(value.spendYuan) ? value.spendYuan : 0,
+      calls: Number.isFinite(value.calls) ? value.calls : 0,
+      files: Number.isFinite(value.files) ? value.files : 0,
     };
   }
   return {
-    spendYuan: typeof total.spendYuan === 'number' ? total.spendYuan : 0,
-    calls: typeof total.calls === 'number' ? total.calls : 0,
-    files: typeof total.files === 'number' ? total.files : 0,
+    spendYuan: Number.isFinite(total.spendYuan) ? total.spendYuan : 0,
+    calls: Number.isFinite(total.calls) ? total.calls : 0,
+    files: Number.isFinite(total.files) ? total.files : 0,
     byRoot,
   };
 }
@@ -77,6 +77,17 @@ function normalizeDay(raw) {
 export function createBudget({ dshHome, logger, now = () => new Date() } = {}) {
   const home = dshHome ?? process.env.DSH_HOME ?? join(homedir(), '.dsh');
   const path = join(home, 'settings', 'idx-budget.json');
+
+  /**
+   * 串行化读-改-写。
+   *
+   * 两个工作区在相近时刻同步（多会话同时结束回合）时，`record` 会并发地
+   * "读整份账本 → 改自己那行 → 写回"，后写覆盖先写就丢一笔钱——而账本是
+   * "别花超"的唯一依据，丢账等于允许超支。串行队列让每次读改写互斥。
+   */
+  let queue = Promise.resolve();
+  /** 临时文件名计数：同一进程内并发写不再撞同一个 `.tmp`（撞了会 rename ENOENT）。 */
+  let tmpSeq = 0;
 
   /** @returns `YYYY-MM-DD`（本地时区）。 */
   function dayKey(date = now()) {
@@ -138,10 +149,19 @@ export function createBudget({ dshHome, logger, now = () => new Date() } = {}) {
   /**
    * 记账（原子写，保留最近 30 天）。
    *
+   * 读-改-写走串行队列（见 `queue` 的注释）：并发调用不再互相覆盖。
+   *
    * @param delta - `{ root, spendYuan, calls, files }`；`root` 缺省时只记合计（v1 兼容）。
    * @returns 当天的合计账。
    */
-  async function record({ root, spendYuan = 0, calls = 0, files = 0 } = {}) {
+  function record(delta = {}) {
+    const run = () => recordOnce(delta);
+    queue = queue.then(run, run);
+    return queue;
+  }
+
+  /** record 的实际实现：每次只处理一笔，由 {@link record} 串行调用。 */
+  async function recordOnce({ root, spendYuan = 0, calls = 0, files = 0 } = {}) {
     const doc = await load();
     const key = dayKey();
     const day = normalizeDay(doc.days[key]);
@@ -161,7 +181,8 @@ export function createBudget({ dshHome, logger, now = () => new Date() } = {}) {
     for (const stale of keys.slice(0, Math.max(0, keys.length - KEEP_DAYS))) delete doc.days[stale];
     doc.version = BUDGET_VERSION;
     await mkdir(dirname(path), { recursive: true });
-    const tmp = `${path}.${process.pid}.tmp`;
+    tmpSeq += 1;
+    const tmp = `${path}.${process.pid}.${tmpSeq}.tmp`;
     await writeFile(tmp, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
     await rename(tmp, path);
     const { spendYuan: totalYuan, calls: totalCalls, files: totalFiles } = day;

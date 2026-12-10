@@ -25,6 +25,7 @@ type project struct {
 	kind  indexfile.Kind // 生效的 backend（--backend > .idx.toml > 现场探测，§3.0.1）
 	src   source.Source  // 只读命令只认这个接口
 	git   *gitrepo.Repo  // 非 nil 当 backend 是 git（只有 git 有提交级比对）
+	svn   *svnsrc.Repo   // 非 nil 当现场探测到 svn（提前打开，根已解析到工作副本根）
 	rules coverage.Rules // 生效的覆盖规则（含 cov 指纹）
 
 	hasMarker bool // INDEX.md 存在且解析出标记
@@ -59,6 +60,15 @@ func openProject(ctx context.Context, repoFlag string) (*project, error) {
 			// "是 git 仓库但打不开"与"这个目录不是 git"对用户的下一步完全不同，
 			// 不能合并成一句"失败了"（§3.0.1）。
 			return nil, fmt.Errorf("打开 git 仓库 %s 失败: %w", dir, gitErr)
+		case indexfile.KindSVN:
+			// svn 与 git 一样要**向上锚定到工作副本根**：从子目录调用时，
+			// `.svn` 只在 WC 根有一份（SVN 1.7+）。svnsrc.Open 会问 svn 要
+			// `wc-root`，这里连根一起收下，避免后面再从子目录算状态目录。
+			sr, serr := svnsrc.Open(ctx, dir)
+			if serr != nil {
+				return nil, serr
+			}
+			p.kind, p.svn, p.root = k, sr, sr.Root()
 		default:
 			root, rerr := filepath.EvalSymlinks(dir)
 			if rerr != nil {
@@ -93,9 +103,13 @@ func openProject(ctx context.Context, repoFlag string) (*project, error) {
 	case indexfile.KindGit:
 		p.src = p.git
 	case indexfile.KindSVN:
-		sr, serr := svnsrc.Open(ctx, p.root)
-		if serr != nil {
-			return nil, serr
+		sr := p.svn
+		if sr == nil {
+			var serr error
+			sr, serr = svnsrc.Open(ctx, p.root)
+			if serr != nil {
+				return nil, serr
+			}
 		}
 		p.src = sr
 	case indexfile.KindDir:
@@ -172,21 +186,31 @@ func (p *project) loadIndex() error {
 
 // detectKind 是 §3.0.1 的现场探测（③）：`.git/` → git，`.svn/` → svn，都没有 → dir。
 //
+// 它**向上找标记**（与 `git rev-parse --show-toplevel` 的锚定语义一致）：
+// SVN 1.7+ 只在工作副本根放 `.svn`，从子目录调用时当前目录里没有——只查一层会把
+// 子目录误判成 dir，于是 `idx build` 在工作副本子目录里另起一份 INDEX.md/.idx。
+//
 // `.git` 在 worktree / submodule 里是**文件**，所以用 Lstat 而不是 Stat——
 // 那正是 `mkdir -p .git/idx` 报 `Not a directory` 的同一个坑（§2.1）。
 func detectKind(dir string) indexfile.Kind {
-	for _, c := range []struct {
-		name string
-		kind indexfile.Kind
-	}{
-		{".git", indexfile.KindGit},
-		{".svn", indexfile.KindSVN},
-	} {
-		if _, err := os.Lstat(filepath.Join(dir, c.name)); err == nil {
-			return c.kind
+	for current := dir; ; {
+		for _, c := range []struct {
+			name string
+			kind indexfile.Kind
+		}{
+			{".git", indexfile.KindGit},
+			{".svn", indexfile.KindSVN},
+		} {
+			if _, err := os.Lstat(filepath.Join(current, c.name)); err == nil {
+				return c.kind
+			}
 		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return indexfile.KindDir
+		}
+		current = parent
 	}
-	return indexfile.KindDir
 }
 
 // snapshot 是「当前状态」的一次求值结果。

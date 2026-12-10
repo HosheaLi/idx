@@ -611,3 +611,39 @@ func TestInitAndRepos_Dispatched(t *testing.T) {
 		}
 	})
 }
+
+// TestInit_子目录调用锚定到仓库根 钉住 §2.1/§3.0.1 的根解析：
+// 从 git 仓库的子目录执行 `idx init`，`.idx.toml` 与 `AGENTS.md` 必须落在仓库根，
+// backend 必须是 `git`（而不是把子目录当 dir 项目）。
+//
+// 反例来自 2026-12 的审查复现：旧实现只查**当前目录**有没有 `.git`，于是
+// `src/` 里会写出 `backend = "dir"`，把接入配置埋进了一个子目录。
+func TestInit_子目录调用锚定到仓库根(t *testing.T) {
+	root := initRepo(t, "git")
+	sub := filepath.Join(root, "src")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := runInitIn(t, sub)
+	if code != exitOK {
+		t.Fatalf("exit = %d，want 0\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+
+	got, err := os.ReadFile(filepath.Join(root, projectConfigName))
+	if err != nil {
+		t.Fatalf("仓库根没有 .idx.toml: %v", err)
+	}
+	if want := "backend = \"git\"\n"; string(got) != want {
+		t.Fatalf("根 .idx.toml = %q，want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(sub, projectConfigName)); err == nil {
+		t.Fatal("子目录里不该出现 .idx.toml（它会与仓库根配置分叉）")
+	}
+	if _, err := os.Stat(filepath.Join(root, agentsFileName)); err != nil {
+		t.Fatalf("AGENTS.md 应写在仓库根: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(sub, agentsFileName)); err == nil {
+		t.Fatal("子目录里不该出现 AGENTS.md")
+	}
+}

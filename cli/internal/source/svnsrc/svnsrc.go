@@ -275,6 +275,12 @@ func (r *Repo) filesAtWorktree(ctx context.Context) ([]source.FileMeta, error) {
 			if err != nil {
 				return nil, err
 			}
+			// 与 Read（历史修订）同一条符号链接语义：`svn cat` 对 svn:special 文件
+			// 给的是 `link <目标>`，而 Files 的摘要/体积必须与 Read 返回的链接目标
+			// 同源，否则本地改过链接、提交之后 `Changed` 会永远判它已变。
+			if target, ok := svnSymlinkTarget(content); ok {
+				content = []byte(target)
+			}
 			metas = append(metas, source.FileMeta{
 				Path: filepath.ToSlash(e.Path), Size: int64(len(content)), Digest: hashBytes(content),
 			})

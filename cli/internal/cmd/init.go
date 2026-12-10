@@ -14,6 +14,7 @@ import (
 
 	"github.com/HosheaLi/idx/internal/indexfile"
 	"github.com/HosheaLi/idx/internal/source/gitrepo"
+	"github.com/HosheaLi/idx/internal/source/svnsrc"
 )
 
 // projectConfigName 是项目配置的文件名（§2.2：覆盖规则随项目走，所以它必须入库）。
@@ -273,6 +274,40 @@ func resolveInitRoot(repoFlag string) (string, indexfile.Kind, error) {
 			return "", "", fmt.Errorf("打开 git 仓库 %s 失败: %w", dir, err)
 		}
 		return repo.Root(), kind, nil
+	case indexfile.KindSVN:
+		// 与 git 同一条语义：SVN 1.7+ 的 `.svn` 只在工作副本根，从子目录 init
+		// 必须把 `.idx.toml` 写到 WC 根，而不是子目录里。
+		//
+		// 与 git 的唯一差别是**失败不阻断**：init 只写配置，需要的是"根在哪"，
+		// 不是"这个工作副本此刻可读"。svn CLI 没装 / 副本损坏时退化为
+		// "最近的含 `.svn` 的祖先目录"——把接入挡在门外比写错根更糟的是
+		// 用户以为 init 对 svn 不工作。
+		ctx := context.Background()
+		if repo, err := svnsrc.Open(ctx, dir); err == nil {
+			return repo.Root(), kind, nil
+		}
+		root := dir
+		found := false
+		for {
+			if _, err := os.Lstat(filepath.Join(root, ".svn")); err == nil {
+				found = true
+				break
+			}
+			parent := filepath.Dir(root)
+			if parent == root {
+				break
+			}
+			root = parent
+		}
+		if !found {
+			// 探测与解析之间标记消失（TOCTOU）：退回原目录，绝不把根算成 `/`。
+			root = dir
+		}
+		phys, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return "", "", fmt.Errorf("解析 svn 工作副本根 %s 失败: %w", root, err)
+		}
+		return phys, kind, nil
 	default:
 		root, err := filepath.EvalSymlinks(dir)
 		if err != nil {

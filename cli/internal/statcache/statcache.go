@@ -326,7 +326,12 @@ func Hash(path string, kind indexfile.Kind) (string, error) {
 
 	var body io.Reader
 	var size int64
-	if kind == indexfile.KindGit && info.Mode()&os.ModeSymlink != 0 {
+	// 符号链接**所有 backend 都按 blob 语义**（与 dirsrc/svnsrc 的 digestOf 同源）：
+	// 被索引的内容是 Readlink 的结果字符串，不是目标文件的内容。这里曾经只对 git
+	// 这么做，dir/svn 走 os.Open 跟随了链接——于是 dir 项目里只要有符号链接，
+	// cachedWalk 的摘要就与 dirsrc 的摘要永远对不上：`idx build` 刚写完，
+	// `idx status` 的 CLEAN 行却显示「索引建于 A，当前 当前清单 B」，`idx verify` 恒 exit 1。
+	if info.Mode()&os.ModeSymlink != 0 {
 		target, err := os.Readlink(path)
 		if err != nil {
 			return "", fmt.Errorf("读符号链接 %s 失败: %w", path, err)

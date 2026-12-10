@@ -92,3 +92,16 @@ test('resolveCredential：空值算未配置，并提示去哪里配', async () 
   assert.match(res.reason, /DEEPSEEK_API_KEY/);
   assert.match(res.reason, /设置 → 模型/);
 });
+
+test('run：spawn 同步抛错时返回 {code:-1}，不去引用未初始化的 timer', async () => {
+  const cli = createIdxCli({
+    bin: '/bin/true',
+    spawnImpl: () => { throw new Error('spawn 直接失败'); },
+  });
+  // 旧实现在 catch 里调用 settle → 访问 TDZ 中的 `timer`，Promise 以 ReferenceError
+  // 拒绝而不是返回一个可读的失败结果（调用方只看到 "Cannot access 'timer'..."）。
+  const res = await cli.run([], { root: '/tmp' });
+  assert.equal(res.code, -1);
+  assert.match(res.stderr, /spawn 直接失败/);
+  assert.equal(res.timedOut, false);
+});

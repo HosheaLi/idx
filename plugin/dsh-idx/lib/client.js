@@ -494,12 +494,12 @@ window.__ModuleLoader__.load({
           h(MetaLink, {
             title: '调整这个工作区的花销闸门',
             onClick: () => {
-              setBudgetDraft(String(config.dailyBudgetYuan ?? 1));
-              setFilesDraft(String(config.maxFilesPerTurn ?? 8));
+              setBudgetDraft(String(config.dailyBudgetYuan ?? 5));
+              setFilesDraft(String(config.maxFilesPerTurn ?? 100));
               setLimitsError(undefined);
               setEditingLimits((open) => !open);
             },
-          }, `预算 ${money(config.dailyBudgetYuan)}/天 · 单回合 ≤ ${config.maxFilesPerTurn ?? 8} 个`),
+          }, `预算 ${money(config.dailyBudgetYuan)}/天 · 单回合 ≤ ${config.maxFilesPerTurn ?? 100} 个`),
           // 只在真的花过钱时显示：v1 旧账无法归因，硬显示 ¥0.00 反而像在撒谎。
           row.spendToday !== undefined && row.spendToday.spendYuan > 0
             ? `今日 ${money(row.spendToday.spendYuan)} / ${money(config.dailyBudgetYuan)}`

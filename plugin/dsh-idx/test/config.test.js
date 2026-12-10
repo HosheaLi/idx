@@ -27,6 +27,14 @@ test('normalizeEntry：缺省值来自 DEFAULT_ENTRY', () => {
   assert.deepEqual(normalizeEntry(undefined), { ...DEFAULT_ENTRY });
 });
 
+test('DEFAULT_ENTRY：自动同步闸门为每天 5 元、单回合 100 个文件', () => {
+  assert.equal(DEFAULT_ENTRY.dailyBudgetYuan, 5);
+  assert.equal(DEFAULT_ENTRY.maxFilesPerTurn, 100);
+  const entry = normalizeEntry({});
+  assert.equal(entry.dailyBudgetYuan, 5);
+  assert.equal(entry.maxFilesPerTurn, 100);
+});
+
 test('normalizeEntry：拒绝非法 mode', () => {
   assert.throws(() => normalizeEntry({ mode: 'auto!' }, 'w'), /mode/);
 });
@@ -199,4 +207,26 @@ test('createConfigStore：sources.projectMode 只在项目层显式写 mode 时�
   await writeFile(join(root, '.dsh', 'idx.json'), JSON.stringify({ mode: 'manual' }), 'utf8');
   const withMode = await store.read(root);
   assert.equal(withMode.sources.projectMode, 'manual');
+});
+
+test('createConfigStore：并发写两个工作区不丢配置、不撞临时文件', async () => {
+  const { home, dir } = await fixture();
+  const store = createConfigStore({ dshHome: home });
+  const p1 = join(dir, 'p1');
+  const p2 = join(dir, 'p2');
+  await mkdir(p1, { recursive: true });
+  await mkdir(p2, { recursive: true });
+
+  // 面板可能同时保存两个工作区。读-改-写不串行时：两边都基于同一份旧文档写回，
+  // 后写覆盖先写（丢一个工作区），同一进程还会撞同一个 `.tmp` 文件名导致 rename ENOENT。
+  await Promise.all([
+    store.write(p1, { mode: 'auto' }),
+    store.write(p2, { mode: 'manual' }),
+  ]);
+
+  const raw = JSON.parse(await readFile(store.globalPath, 'utf8'));
+  assert.equal(raw.workspaces[normalizeRoot(p1)].mode, 'auto');
+  assert.equal(raw.workspaces[normalizeRoot(p2)].mode, 'manual');
+  assert.equal((await store.read(p1)).entry.mode, 'auto');
+  assert.equal((await store.read(p2)).entry.mode, 'manual');
 });

@@ -132,6 +132,10 @@ export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn
       let stdout = '';
       let stderr = '';
       let settled = false;
+      // timer 必须先于 settle 声明：spawnImpl 同步抛错时 settle 会在 `const timer = …`
+      // 之前执行，访问 TDZ 里的 `timer` 会让整个 Promise 以 ReferenceError 拒绝，
+      // 而不是变成一条可读的 {code:-1}。`let timer;` 让 clearTimeout(undefined) 变 no-op。
+      let timer;
       const settle = (value) => {
         if (settled) return;
         settled = true;
@@ -150,7 +154,7 @@ export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn
         settle({ code: -1, stdout: '', stderr: String(error?.message ?? error), timedOut: false });
         return;
       }
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         try {
           child.kill('SIGTERM');
         } catch {
