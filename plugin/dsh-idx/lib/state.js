@@ -81,7 +81,12 @@ function runGit(root, args) {
 async function declaresDirBackend(root) {
   try {
     const text = await readFile(join(root, '.idx.toml'), 'utf8');
-    return /backend\s*=\s*"dir"/.test(text);
+    // 按行判：注释掉的 `# backend = "dir"` 不能把 git 仓库的状态目录带偏
+    // （否则删除工作区会对根下的 `.idx` 执行递归删除）。
+    return text.split('\n').some((line) => {
+      const trimmed = line.trimStart();
+      return !trimmed.startsWith('#') && /backend\s*=\s*"dir"/.test(line);
+    });
   } catch {
     return false;
   }

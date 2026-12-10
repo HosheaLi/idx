@@ -275,12 +275,6 @@ func (r *Repo) filesAtWorktree(ctx context.Context) ([]source.FileMeta, error) {
 			if err != nil {
 				return nil, err
 			}
-			// 与 Read（历史修订）同一条符号链接语义：`svn cat` 对 svn:special 文件
-			// 给的是 `link <目标>`，而 Files 的摘要/体积必须与 Read 返回的链接目标
-			// 同源，否则本地改过链接、提交之后 `Changed` 会永远判它已变。
-			if target, ok := svnSymlinkTarget(content); ok {
-				content = []byte(target)
-			}
 			metas = append(metas, source.FileMeta{
 				Path: filepath.ToSlash(e.Path), Size: int64(len(content)), Digest: hashBytes(content),
 			})
@@ -361,7 +355,9 @@ func (r *Repo) pristineContent(ctx context.Context, rel string) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("读 %s 的 base 内容失败（Files 必须是快照，不能退回工作区内容）: %w", rel, err)
 	}
-	return out, nil
+	// 与 Read（历史修订）共用同一条"是不是真链接"的判据：`svn cat` 对 svn:special
+	// 给的是 `link <目标>`，而普通文件正文也可能恰好以 `link ` 开头。
+	return r.normalizedContent(ctx, "BASE", abs, out), nil
 }
 
 // Changed 返回相对**记录的**快照变化的路径（工作区谓词，§3.4 / §3.5）。
@@ -568,21 +564,26 @@ func (r *Repo) Read(ctx context.Context, rev, path string) ([]byte, error) {
 		return nil, fmt.Errorf("读取 %s@%s 失败: %w", path, rev, err)
 	}
 	// 仓库里的符号链接内容形如 `link <目标>`（svn:special）；blob 语义要求给出目标本身。
-	if target, ok := svnSymlinkTarget(out); ok {
-		return []byte(target), nil
-	}
-	return out, nil
+	return r.normalizedContent(ctx, rev, abs, out), nil
 }
 
-// svnSymlinkTarget 识别 svn 的符号链接表示：`link <目标>`（无换行）。
+// normalizedContent 把 svn cat 的输出折成 blob 语义：符号链接返回链接目标字符串。
 //
-// 依据：实测 `svn cat -r HEAD link.go` 输出 6c 69 6e 6b 20 + 目标（共 5+len(target) 字节）。
-func svnSymlinkTarget(content []byte) (string, bool) {
+// 判据**不能只看 `link ` 前缀**：普通文件的正文也可能恰好以 `link ` 开头。
+// 先用前缀做便宜的预筛，只有命中时才多问一条 `svn propget svn:special`
+// （命中率极低，代价可忽略；`svn cat` 的输出里没有别的办法区分两者）。
+//
+// 依据：实测符号链接的 propget 输出 `*`、exit 0；普通文件是 warning + exit 1。
+func (r *Repo) normalizedContent(ctx context.Context, rev, path string, content []byte) []byte {
 	const prefix = "link "
 	if !bytes.HasPrefix(content, []byte(prefix)) {
-		return "", false
+		return content
 	}
-	return string(content[len(prefix):]), true
+	out, _, err := execSVN(ctx, r.root, "propget", "svn:special", "-r", rev, "--non-interactive", path)
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		return content // 普通文件（或问不到属性）：原样返回，不猜
+	}
+	return content[len(prefix):]
 }
 
 // readWorktreeFile 读工作区文件，符号链接按 blob 语义返回链接目标。

@@ -43,6 +43,14 @@ test('stateDirOf：.idx.toml 声明 backend = "dir" 时优先于 .git', async ()
   assert.equal(called, false, '声明 dir 时不该再问 git');
 });
 
+test('stateDirOf：注释掉的 backend = "dir" 不算声明', async () => {
+  const root = await project();
+  await mkdir(join(root, '.git'), { recursive: true });
+  await writeFile(join(root, '.idx.toml'), '# backend = "dir"\nbackend = "git"\n', 'utf8');
+  const git = async () => '/gitdir';
+  assert.deepEqual(await stateDirOf(root, { git }), { dir: join('/gitdir', 'idx') });
+});
+
 test('stateDirOf：git 解析失败返回原因，不猜路径', async () => {
   const root = await project();
   await mkdir(join(root, '.git'), { recursive: true });

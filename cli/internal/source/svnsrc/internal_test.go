@@ -56,34 +56,6 @@ func TestParseSvnversion(t *testing.T) {
 	}
 }
 
-// TestSvnSymlinkTarget 钉住 svn 的符号链接表示。
-//
-// 依据：实测 `svn cat -r HEAD link.go` 的字节是 `link ` 前缀 + 目标（无换行）。
-// 剥离它才能满足契约里"Read 返回链接目标本身"（blob 语义）。
-func TestSvnSymlinkTarget(t *testing.T) {
-	cases := []struct {
-		in     string
-		want   string
-		wantOK bool
-	}{
-		{"link main.go", "main.go", true},
-		{"link .../../etc/passwd", ".../../etc/passwd", true},
-		{"link ", "", true}, // 空目标：形态上仍是链接
-		{"linka.txt", "", false},
-		{"link", "", false},
-		{"LINK a.txt", "", false},
-		{"package main\n", "", false},
-		{"", "", false},
-		{"link target\n", "target\n", true}, // 换行是目标的一部分（svn 不补换行，收到什么就是什么）
-	}
-	for _, c := range cases {
-		got, ok := svnSymlinkTarget([]byte(c.in))
-		if ok != c.wantOK || got != c.want {
-			t.Errorf("svnSymlinkTarget(%q) = (%q, %v), want (%q, %v)", c.in, got, ok, c.want, c.wantOK)
-		}
-	}
-}
-
 // TestBaselineMatches 钉住 12 位前缀基线的比较口径（与 dirsrc/statcache 同一条规则）。
 func TestBaselineMatches(t *testing.T) {
 	const full = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

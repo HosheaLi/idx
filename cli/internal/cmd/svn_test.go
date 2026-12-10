@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -266,5 +268,33 @@ func TestSVNBackend_子目录调用锚定到工作副本根(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "工作副本") {
 		t.Fatalf("svn 裁决行应使用「工作副本」而不是子目录清单：\n%s", out.String())
+	}
+}
+
+// TestSVNBackend_普通文件以link开头不被当成符号链接 钉住 svn:special 判据：
+// `svn cat` 对符号链接给 `link <目标>`，但**普通文件的正文也可能以 `link ` 开头**。
+// 只看前缀会把后者的摘要算成目标串，于是条目头记录的基线与文件内容无关。
+func TestSVNBackend_普通文件以link开头不被当成符号链接(t *testing.T) {
+	f := newSVNFixture(t)
+	content := "link target\n"
+	f.write("notes.go", content)
+	f.commit("init")
+
+	code, out, errb := f.run("build")
+	if code != exitOK {
+		t.Fatalf("build exit = %d，want 0\nstdout: %s\nstderr: %s", code, out, errb)
+	}
+	index := f.readFile(indexFileName)
+	sum := sha256.Sum256([]byte(content))
+	want := hex.EncodeToString(sum[:])[:12]
+	var got string
+	for _, line := range strings.Split(index, "\n") {
+		if strings.HasPrefix(line, "## notes.go ") {
+			got = strings.TrimSpace(strings.TrimPrefix(line, "## notes.go "))
+			break
+		}
+	}
+	if got != want {
+		t.Fatalf("notes.go 的条目摘要 = %q，want %q（普通文件的摘要必须是正文，不是 link 之后的目标串）", got, want)
 	}
 }
