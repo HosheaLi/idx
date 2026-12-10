@@ -38,5 +38,24 @@
     "test": "node --test \"test/**/*.test.js\""
   },
   "license": "MIT",
-  "private": true
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HosheaLi/idx.git",
+    "directory": "plugin/dsh-idx"
+  },
+  "homepage": "https://github.com/HosheaLi/idx/tree/main/plugin/dsh-idx#readme",
+  "bugs": {
+    "url": "https://github.com/HosheaLi/idx/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "code-index",
+    "idx"
+  ]
 }
