@@ -1,11 +1,11 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"eecf38aa1f15f3e5e5cd4fa259f167f8510dec33","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"93534322e36e905673a66d8ff4d268c8786d99d4","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
 
-## .github/workflows/ci.yml cdcc76c4a109
+## .github/workflows/ci.yml 48d21da32bf2
 F: 在 Actions 上复现 make check 的远端 CI 门禁。
 S: 契约测试依赖 svn CLI，runner 不自带须显式安装 @subversion
 S: svn CLI 需显式安装，runner 不保证自带 @subversion
@@ -985,8 +985,8 @@ F: 提供 idx 插件在英文环境下的界面标题与功能描述文案。
 ## plugin/dsh-idx/locale/zh.json 457893ddfd16
 F: 提供 idx 插件的中文元数据，声明标题与按工作区开关索引的说明。
 
-## plugin/dsh-idx/package.json 97f78b3aabc9
-F!: dsh-idx 插件包元数据与导出入口，声明 web
+## plugin/dsh-idx/package.json b1aba018595b
+F: dsh-idx 插件包元数据与导出入口
 S: dsh.client.inject 列出的两个 UI 包名改动需与宿主实际包名一致，写错不会报错只是插槽静默失效 @inject
 
 ## plugin/dsh-idx/test/agentbind.test.js cbf6ffa13239
