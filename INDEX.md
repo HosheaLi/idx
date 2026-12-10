@@ -1,6 +1,6 @@
 # 代码索引
 
-<!-- idx-state: {"v":4,"src_kind":"git","src_id":"9b1cbdd645f6043c23dc4ec016cb9f7002220a55","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
+<!-- idx-state: {"v":4,"src_kind":"git","src_id":"eecf38aa1f15f3e5e5cd4fa259f167f8510dec33","cov":"bb49fb7394d2","model":"deepseek-flash","prompt":"v1"} -->
 
 > 本文件是索引快照，不包含新鲜度信息。请用 `idx read <path>` 读取（会先报新鲜度），
 > 或先跑 `idx status`。
@@ -15,25 +15,29 @@ F: 维护单仓双包协作纪律与完成判据，架构以 ARCHITECTURE.md 为
 S: 提交前须 idx_verify 返回 exit 0，不得靠重跑索引刷绿 @idx_verify
 S: 提交前 idx_verify 须 exit 0，漂移按明细处理，勿重跑索引刷绿 @idx_verify
 
-## README.md a29ad1aa595b
+## README.en.md f1060a92733b
+F!: 说明本仓库含索引引擎与 DSH 插件两个独立
+
+## README.md eab472018fe0
 F: 单仓双包总览：索引引擎与 DSH 插件的分层、构建与验证。
 
-## cli/ARCHITECTURE.md 86c96ee1bed7
-F: 定义 idx 的分层架构与各命令的接口契约，是规格的唯一权威来源。
+## cli/ARCHITECTURE.md 08224f0a4e74
+F: 定义 idx 分层架构与命令接口契约，是规格唯一权威。
 
-## cli/CHANGELOG.md 6c57b218a105
+## cli/CHANGELOG.md 13d85bd04d3c
 F: 记录各版本用户可见变更与破坏性改动，是发布历史权威。
 S: 影响命令面、输出行、--json 字段、MCP 工具描述的改动须显式标注 BREAKING @BREAKING
+S: 影响对外契约的改动须显式标注 BREAKING @BREAKING
 
 ## cli/CONTEXT.md 21b66b4f96de
 F: 定义项目共享术语表，统一代码文档提交信息中的用词，并标注已废弃说法。
 S: 标记只允许一次 sync 整体成功才写入，中断或失败须保留旧标记 @marker
 
-## cli/PRD.md 16b43cb2d23d
-F: 定义 idx 代码索引服务的全部产品需求、验收标准与关键决策，是实现的规格源头。
+## cli/PRD.md d7b690585b4b
+F!: 定义 idx 索引服务的需求、验收标准与关键
 
-## cli/README.md 6208fce75e6c
-F: idx 项目说明文档，讲命令面与接入方式。
+## cli/README.md c1f4d6c0cc21
+F: idx 项目说明文档，讲命令面、接入与已知限制。
 
 ## cli/TESTING.md 2e64a1599330
 F: 定义 TDD 六步循环与测试分层，规定各 seam 的测试类型与覆盖率门槛。
@@ -46,8 +50,8 @@ F: idx 的 MCP 服务端入口，把标准输入输出交给 mcpserver 处理并
 ## cli/cmd/idx/main.go 0ce474623546
 F: 代码索引服务的 CLI 入口，仅转发参数与退出码，逻辑全在 internal/cmd。
 
-## cli/docs/DOC-POLICY.md 216959c1a6f9
-F: 定义文档分层与单一事实源，规定各层更新触发与链接纪律。
+## cli/docs/DOC-POLICY.md 8c862b53a5af
+F: 定义文档分层与单一事实源，规定更新触发与链接纪律。
 
 ## cli/docs/METRICS.md 082e8f157fba
 F: 汇总项目全部性能与成本数字的唯一权威来源，供各文档引用。
@@ -875,8 +879,8 @@ S: 改动 Version 等于声明一次发布，开发期提交不得修改 @Versio
 F: 教 agent 用 idx 命令读项目索引并判读新鲜度裁决。
 S: 密钥只在 DSH 凭据库，直接跑 build/sync 会 401 退出 @DEEPSEEK_API_KEY
 
-## plugin/dsh-idx/README.md 2f7281206b7c
-F!: 按工作区接入 idx 索引，注册原生工具与提
+## plugin/dsh-idx/README.md 041fe5a5d56e
+F: 按工作区接入 idx 索引，注册原生工具与提示段
 S: 家目录与文件系统根必须拒绝自动启用，否则覆盖集合过大且按文件计费 @normalizeRoot
 S: 家目录与文件系统根拒绝自动启用，建索引按文件计费 @normalizeRoot
 
