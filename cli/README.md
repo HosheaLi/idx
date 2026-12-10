@@ -239,7 +239,7 @@ go test ./internal/doccheck/ -v   # 文档 ↔ 代码一致性：包清单 / 命
 
 | 限制 | 为什么现在这样 | 何时升级 |
 |---|---|---|
-| CI **从未执行过** | `git remote -v` 为空；工作流与 `make check` 同源，所以本机绿≈CI 绿，但这不是保证（runner 的 svn 版本、Go 工具链差异都没验过） | 配上远端后立刻跑一次 |
+| CI 尚未在 GitHub Actions 上跑过 | 工作流与 `make check` 同源；本机逐字复现过全部命令，但 runner 的 svn 版本、Go 工具链差异要等首次推送才能验证 | 首次 push 后看一次 Actions；红了按 job 日志修 |
 | 真机验收只覆盖 **git backend 的一个工程** | M5 的账本来自一个 iOS 工程；svn / dir 只有契约测试与合成夹具 | 在真实 svn 工程与无 VCS 目录上各跑一次全链路 |
 | R6 的**云端隐私提示未落地** | 代码里没有任何"代码将离开本机"的提示；PRD 写着要求（[T11](PRD.md)），但提示的措辞与时机是产品决策 | 见 [PRD T11](PRD.md) |
 | `F!`（被截断的职责）在**内容不变**时会粘住 | 缓存键只含 `sha256(内容)+prompt 版本+模型 id+attempt`（不含旧 `F`）。把旧 `F` 加进键会让同一内容在 `build` 与 `sync` 下产出**两份不同的 `S`**，直接毁掉条目跨运行稳定性这个正确性前提 | 内容一变就重新生成；要立刻重算就改 `PromptVersion`（同时判 OVERDUE）配合 `sync --all` |

@@ -1,13 +1,19 @@
 # idx 单仓双包
 
-本仓库同时维护 **索引引擎** 与 **DSH 插件** 两个独立产物。它们不是同一层代码：
-插件通过 `idx` 命令行契约（退出码、`status --json` 字段、汇总行）依赖引擎，
-而不是 import 引擎源码。
+[中文](README.md) | [English](README.en.md)
+
+在项目根维护一份**能自证新鲜度**的代码索引（`INDEX.md`），让 AI coding agent
+用最少 token 建立全局认知。本仓库同时维护**索引引擎**与 **DSH 插件**两个独立产物。
+
+## 仓库结构
 
 | 目录 | 产物 | 技术栈 | 入口 |
 |---|---|---|---|
-| [`cli/`](cli/README.md) | `idx` / `idx-mcp` | Go | [`cli/README.md`](cli/README.md)、[`cli/ARCHITECTURE.md`](cli/ARCHITECTURE.md) |
-| [`plugin/dsh-idx/`](plugin/dsh-idx/README.md) | DSH 插件 `dsh-idx` | Node ESM（无构建链） | [`plugin/dsh-idx/README.md`](plugin/dsh-idx/README.md) |
+| [`cli/`](cli/README.md) | `idx` / `idx-mcp` | Go 1.26+ | [`cli/README.md`](cli/README.md)、[`cli/ARCHITECTURE.md`](cli/ARCHITECTURE.md) |
+| [`plugin/dsh-idx/`](plugin/dsh-idx/README.md) | DSH 插件 `dsh-idx` | Node ESM（无构建链，Node ≥ 22） | [`plugin/dsh-idx/README.md`](plugin/dsh-idx/README.md) |
+
+两个产物不是同一层代码：插件通过 `idx` 的命令行契约（退出码、`status --json` 字段、
+汇总行）依赖引擎，**不 import 引擎源码**。
 
 **为什么放在一个仓库**：两边经常成对改动（例如"删除工作区"同时涉及 CLI 的
 `idx repos rm` 与面板的删除按钮/清理逻辑）。同仓能让契约与消费方在同一个 commit
@@ -19,7 +25,7 @@
 # 引擎：构建与全部检查
 cd cli && make check && go build -o ~/go/bin/idx ./cmd/idx
 
-# 插件：单测（Node ≥ 22）
+# 插件：单测（Node ≥ 22，零第三方依赖）
 cd plugin/dsh-idx && npm test
 ```
 
@@ -37,6 +43,12 @@ make plugin-test    # 只跑插件
 
 索引本身（`INDEX.md`）在**仓库根**，覆盖 `cli/` 与 `plugin/` 两个子项目；读条目用
 `idx read <path>`，更新用 `idx sync`（花模型钱，按需）。
+
+## 环境要求
+
+- Go 1.26+（引擎与检查）
+- Node ≥ 22（插件单测；插件运行时由 DSH 宿主提供）
+- `git` ≥ 2.30 或 `svn` CLI（可选；没有版本控制的目录走 `dir` backend，零外部依赖）
 
 ## 许可
 

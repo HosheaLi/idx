@@ -308,7 +308,7 @@ F: 封装 Redis 连接池与键前缀约定
 #### `<root>/.idx.toml`
 
 ```toml
-# 数据源。省略 = 现场探测（.git/ → git，.svn/ → svn，都没有 → dir）
+# 数据源。省略 = 现场探测（向上找 .git/ → git，.svn/ → svn，都没有 → dir）
 backend = "git"
 
 [coverage]
@@ -595,10 +595,14 @@ type Source interface {
 ```
 ① --backend=<git|svn|dir>   命令行显式指定，最高优先级
 ② .idx.toml 的 backend=     项目配置（§2.2）——它随项目走，所以优先级高于现场探测
-③ 现场探测：有 .git/ → git ｜ 有 .svn/ → svn ｜ 都没有 → **dir**
+③ 现场探测：**向上找最近的祖先**有 `.git/` → git ｜ 有 `.svn/` → svn ｜ 都没有 → **dir**
 ```
 
-- **都不匹配时报错退出**——不会"猜父目录"，也不会自动 `git init`
+> 向上找是必需的：git 的仓库根由 `--show-toplevel` 给出；SVN 1.7+ 只在**工作副本根**
+> 放 `.svn`。从子目录调用时，只看当前目录会把子目录误判成 `dir`，于是在子目录里
+> 另写一份 `INDEX.md`/`.idx`（git 的 `.idx.toml` 也会落到错误的层级）。
+
+- **都不匹配时报错退出**——不会在没有 VCS 标记时"猜父目录"，也不会自动 `git init`
 - **`src_kind` 与现场不符**（如 INDEX.md 是 git 的，但项目被 `git archive`/zip/cp 丢了 `.git`）
   → 报 `backend 不符：索引为 git，现场探测为 dir`，**exit 2**，提示 `idx build` 重建。
   **不静默按 dir 重读**——两者的 `src_id` 语义不同，混用会给出错误结论
@@ -728,6 +732,10 @@ F: 管理登录会话的签发与校验，是 auth 层唯一的会话入口
 - 成本：500 文件 ≈ +6.5KB ≈ **+3.3K token**（100K 预算的 3.3%）
 - 摘要算法由 backend 决定，`src_kind` 说明用哪种：
   **git 用 blob sha1**（`ls-tree -l` 免费给出）；**svn/dir 用内容 sha256**
+- **符号链接在三种 backend 下都是 blob 语义**：摘要的是 `os.Readlink` 给出的**目标字符串**
+  （git 的 blob 本来就这么存；svn/dir 的 `Files`/`Read`/stat 缓存也统一按它算），
+  不是目标文件的内容。跟随链接会让同一个文件在两条求值路径上算出不同摘要——
+  `build` 刚写完的索引立刻在 `status` 里报 STALE、`verify` 恒 exit 1。
 - 人工编辑 `INDEX.md` 改坏了摘要 → 该文件判为"已变"，会重跑一次生成。**不会静默出错**
 - **摘要缺失或格式非法**（解析不出 `^[0-9a-f]{12}$`）→ **同样判为"已变"**，
   并在 `status --why` 里单独计数 `DIGEST_MISSING`。
