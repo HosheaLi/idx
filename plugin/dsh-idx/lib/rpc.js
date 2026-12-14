@@ -5,9 +5,9 @@
  * `POST /api/idx/rpc`，body 是 `{ method, args }`。
  *
  * **为什么不用 `connection.fetch.register`**：`webServer` 的 exact 表优先于
- * Connection 的 `/api` prefix 表，而 `connection` 就绪晚于本插件 apply —— 早注册
- * 绕开鉴权、晚注册漏首屏。所以注册与鉴权解耦：注册可以早，鉴权**逐请求**过官方
- * `connection.requestRejection`（不在时退化为"回环 Host + 同源 Origin"）。
+ * Connection 的 `/api` prefix 表，而 `connection` 就绪晚于本插件 apply。注册走
+ * `webServer.register`，并显式声明 `auth: 'required'`，由宿主在路由查表后统一
+ * 做来源与凭据准入。
  *
  * @module dsh-idx/rpc
  */
@@ -33,46 +33,12 @@ const OWNER_LABEL = Object.freeze({
   sync: '面板同步',
   build: '建索引',
   remove: '删除工作区',
+  rules: '改文件类型',
 });
 
 /** @param owner - 锁的持有者标识。 @returns 中文名。 */
 function ownerLabel(owner) {
   return OWNER_LABEL[owner] ?? String(owner);
-}
-
-/**
- * 是否回环地址。
- * @param hostname - URL 的 hostname。
- * @returns 布尔。
- */
-function isLoopbackHostname(hostname) {
-  if (hostname === 'localhost' || hostname === '[::1]' || hostname === '::1') return true;
-  const parts = hostname.split('.');
-  return parts.length === 4 && parts[0] === '127' && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
-}
-
-/**
- * 无 Connection 时的最小栅栏：Host 必须是回环，已附带 Origin 时须同源。
- * @param headers - 请求头。
- * @returns 布尔。
- */
-function localOnly(headers) {
-  const host = headers.host;
-  if (typeof host !== 'string') return false;
-  let authority;
-  try {
-    authority = new URL(`http://${host}`);
-  } catch {
-    return false;
-  }
-  if (!isLoopbackHostname(authority.hostname)) return false;
-  const origin = headers.origin;
-  if (typeof origin !== 'string') return true;
-  try {
-    return new URL(origin).host === authority.host;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -298,6 +264,59 @@ export function createRpcMethods({ ctx, store, cli, budget, freshness, credentia
     },
 
     /**
+     * 读生效的覆盖规则（`idx rules --json`）。
+     *
+     * 永远 `ok:true`：读不出规则（二进制缺失 / 项目配置坏）也是面板要画的正常状态，
+     * 随 data.error 返回；只有 root 非法才是 RPC 失败。
+     *
+     * @param args - `{ root }`。
+     */
+    async rules(args) {
+      const root = requireRoot(args?.root);
+      const res = await cli.rules(root);
+      if (!res.ok) return { ok: true, data: { error: res.error, code: res.code } };
+      return { ok: true, data: res.data };
+    },
+
+    /**
+     * 改一个工作区的后缀白名单：写进**项目的** `<root>/.idx.toml`。
+     *
+     * 规则必须随项目走（I7′：同仓库在另一台机器上要能算出同一个 cov / src_id），
+     * 所以这里不写 `settings/idx-index.json`。代价是它会改一个随仓库入库的文件——
+     * 面板必须在写前让用户确认，并把"改完所有旧索引判过期"说清楚。
+     *
+     * 与同步/建索引互斥（`rules` 锁）：`idx sync` 在跑时它已经加载了旧规则，
+     * 中途改文件会让这次同步的 cov 与落盘结果不一致。
+     *
+     * @param args - `{ root, extensions }`。
+     * @returns `{ ok, data }`；data 是 idx rules --json 的 data（含 change）。
+     * @throws {Error} 参数非法、有任务在跑、写盘失败时。
+     */
+    async setExtensions(args) {
+      const root = requireRoot(args?.root);
+      const extensions = args?.extensions;
+      if (!Array.isArray(extensions) || extensions.length === 0) {
+        throw new Error('extensions 必须是非空的字符串数组');
+      }
+      if (extensions.length > 200) throw new Error('后缀太多了：一次最多 200 个');
+      for (const ext of extensions) {
+        if (typeof ext !== 'string' || !/^\.?[A-Za-z0-9][A-Za-z0-9_+-]*$/.test(ext)) {
+          throw new Error(`后缀不合法：${String(ext)}（只允许字母、数字、下划线、加号、连字符）`);
+        }
+      }
+      if (jobs.get(root)?.running === true) throw new Error('这个工作区有任务在跑，等它结束再改文件类型');
+      const gate = lock.tryAcquire(root, 'rules');
+      if (!gate.ok) throw new Error(`有任务在跑（${ownerLabel(gate.owner)}），等它结束再改文件类型`);
+      try {
+        const res = await cli.setExtensions(root, extensions);
+        if (!res.ok) throw new Error(res.error);
+        return { ok: true, data: res.data };
+      } finally {
+        lock.release(root, 'rules');
+      }
+    },
+
+    /**
      * 跑一次 `idx status --json`。
      * @param args - `{ root }`。
      */
@@ -312,7 +331,18 @@ export function createRpcMethods({ ctx, store, cli, budget, freshness, credentia
       if (drift > 0) {
         await note({ root, kind: 'drift', ok: true, source: 'panel', files: drift, text: `检测：漂移 ${drift} 个（未同步）` });
       }
-      return { ok: true, data: { status: res.data.status, srcKind: res.data.src_kind, drift } };
+      return {
+        ok: true,
+        data: {
+          status: res.data.status,
+          srcKind: res.data.src_kind,
+          drift,
+          // 覆盖规则指纹与"后缀非白名单"分布：面板的「文件类型」选择器靠它们
+          // 判断"这次改规则会不会让索引过期"以及"检测到哪些未索引的后缀"。
+          cov: res.data.cov,
+          excluded: res.data.excluded,
+        },
+      };
     },
 
     /**
@@ -453,19 +483,6 @@ export function registerRpcSurface({ ctx, methods, logger }) {
   let dispose;
 
   /**
-   * 请求栅栏。
-   * @param headers - 请求头。
-   * @returns 401 / 403 或 `undefined`（放行）。
-   */
-  function fence(headers) {
-    const connection = ctx.get('connection');
-    if (connection !== undefined && typeof connection.requestRejection === 'function') {
-      return connection.requestRejection({ headers });
-    }
-    return localOnly(headers) ? undefined : 403;
-  }
-
-  /**
    * 处理一条 RPC 请求。
    * @param request - 已构造的 Request。
    * @returns Response。
@@ -500,14 +517,9 @@ export function registerRpcSurface({ ctx, methods, logger }) {
     const remove = webServer.register({
       kind: 'exact',
       path: RPC_PATH,
+      auth: 'required',
       handler: async (req, res) => {
         try {
-          const rejection = fence(req.headers);
-          if (rejection !== undefined) {
-            res.writeHead(rejection);
-            res.end(rejection === 401 ? 'unauthorized' : 'forbidden');
-            return;
-          }
           if ((req.method ?? '').toUpperCase() !== 'POST') {
             res.writeHead(405);
             res.end();

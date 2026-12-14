@@ -143,7 +143,7 @@ func extractDecls(src []byte, lang Lang) declResult {
 		return goDecls(lines)
 	case LangPython:
 		return pythonDecls(lines)
-	case LangTS, LangJS:
+	case LangTS, LangJS, LangVue, LangSvelte:
 		return esDecls(lines)
 	case LangJava:
 		return modifierDecls(lines, isJavaDecl)

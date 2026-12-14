@@ -10,6 +10,20 @@
 
 ### 新增
 
+- `idx rules [--repo P] [--json]` 与 `idx rules set-extensions <ext>...`：查看/修改项目的
+  覆盖规则。`set-extensions` **整体替换**后缀白名单并写回 `<root>/.idx.toml`——只动
+  `[coverage].extensions` 的值，`backend` / `max_file_bytes` / `exclude` / `preset`
+  与注释逐字保留，写入原子（临时文件 + rename）。改完 `cov` 变，所有旧索引判
+  `OVERDUE`，需重建（内容没变的文件命中缓存、零模型调用）。
+  `--json` 的输出含 `builtin_extensions`（面板要把默认项加回来）与 `change`
+  （新增/移除后缀、前后 `cov`）
+- `.vue` / `.svelte` 的 SFC 抽取：`A`/`R` 只从 `<script>` 块里取，模板与样式里的
+  `import` / 函数字样不再被当成代码；`C0` 判据刻意不裁模板（只改模板也要重写 `F`）。
+  这两个后缀**不进内置白名单**——是否索引由项目用 `idx rules set-extensions` /
+  `.idx.toml` 决定，避免默认表变更让所有既有索引判 `OVERDUE`
+- 设置 →「索引」新增「文件类型」编辑器：勾选最终白名单、从 `idx status` 的
+  「后缀非白名单」分布一键加入检测到的后缀、写前确认条列出增删并提示重建；
+  写入的是项目的 `.idx.toml`
 - `idx repos rm [--keep-state] <name|path>...`：从本机仓库清单移除不再需要的仓库。
   原位删除 `[[repo]]` 段（其余字节逐字保留），默认清理该仓库的本地状态目录
   （stat 缓存 / 墓碑），`--keep-state` 保留；`INDEX.md`、`.idx.toml`、pre-commit 钩子

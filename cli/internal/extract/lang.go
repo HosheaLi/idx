@@ -58,6 +58,14 @@ const (
 	LangC      Lang = "c"
 	LangCPP    Lang = "cpp"
 	LangCSharp Lang = "csharp"
+	// LangVue / LangSvelte 是 SFC（单文件组件）：模板与样式之外还有一段
+	// `<script>`，A/R 只从那段里抽（见 sfc.go）。
+	//
+	// 它们**不在内置后缀白名单里**：`.vue` / `.svelte` 是否进覆盖集合由项目用
+	// `.idx.toml` 的 `extensions` 显式决定（默认为 27 项代码/配置/文档后缀）。
+	// 这张表只回答"进来之后按什么语法抽"，白名单回答"进不进来"，两者刻意解耦。
+	LangVue    Lang = "vue"
+	LangSvelte Lang = "svelte"
 	LangOther  Lang = "other"
 )
 
@@ -69,34 +77,39 @@ const (
 // 的"无声明"一侧（`.md`/`.json`/…），不能出现"白名单认识、这里不认识"的代码后缀，
 // 那会让一个代码文件的 A/R 恒为空。
 //
+// 反向不成立：这里有、白名单里没有的后缀是**可选类型**——用户通过 `.idx.toml`
+// 把它加进白名单后才进集合（`.vue` / `.svelte` 就是这一类）。
+//
 // 只读表，不迭代（迭代顺序不会泄漏到输出）。
 var langByExt = map[string]Lang{
-	"go":    LangGo,
-	"swift": LangSwift,
-	"py":    LangPython,
-	"pyi":   LangPython,
-	"ts":    LangTS,
-	"tsx":   LangTS,
-	"mts":   LangTS,
-	"cts":   LangTS,
-	"js":    LangJS,
-	"jsx":   LangJS,
-	"mjs":   LangJS,
-	"cjs":   LangJS,
-	"java":  LangJava,
-	"kt":    LangKotlin,
-	"kts":   LangKotlin,
-	"rs":    LangRust,
-	"rb":    LangRuby,
-	"c":     LangC,
-	"h":     LangC,
-	"cc":    LangCPP,
-	"cpp":   LangCPP,
-	"cxx":   LangCPP,
-	"hpp":   LangCPP,
-	"hh":    LangCPP,
-	"hxx":   LangCPP,
-	"cs":    LangCSharp,
+	"go":     LangGo,
+	"swift":  LangSwift,
+	"py":     LangPython,
+	"pyi":    LangPython,
+	"ts":     LangTS,
+	"tsx":    LangTS,
+	"mts":    LangTS,
+	"cts":    LangTS,
+	"js":     LangJS,
+	"jsx":    LangJS,
+	"mjs":    LangJS,
+	"cjs":    LangJS,
+	"java":   LangJava,
+	"kt":     LangKotlin,
+	"kts":    LangKotlin,
+	"rs":     LangRust,
+	"rb":     LangRuby,
+	"c":      LangC,
+	"h":      LangC,
+	"cc":     LangCPP,
+	"cpp":    LangCPP,
+	"cxx":    LangCPP,
+	"hpp":    LangCPP,
+	"hh":     LangCPP,
+	"hxx":    LangCPP,
+	"cs":     LangCSharp,
+	"vue":    LangVue,
+	"svelte": LangSvelte,
 }
 
 // Detect 由文件路径判定语言；未知后缀（含无后缀）→ LangOther。

@@ -23,12 +23,26 @@ async function harness({ syncDelayMs = 0, changed = 1, removeState, lock: inject
   const store = createConfigStore({ dshHome: home });
   // 漂移数可改：拆"降级 → 手动同步 → 解除"这条链路时要用。
   let drift = 1;
+  let rulesFailure;
+  const rulesCalls = [];
+  const setExtensionsCalls = [];
+  let setExtensionsResult = { ok: true };
   const cli = {
     bin: '/fake/idx',
     available: () => true,
     async status() {
       // meta.capabilities 是自动同步的能力守卫：没有它（旧二进制）freshness 会拒绝同步。
-      return { ok: true, code: drift === 0 ? 0 : 1, data: { status: drift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', stale: Array.from({ length: drift }, (_, i) => `f${i}.js`), missing: [] }, meta: { version: 1, capabilities: { f_truncate_limit: 100 } } };
+      return { ok: true, code: drift === 0 ? 0 : 1, data: { status: drift === 0 ? 'CLEAN' : 'STALE', src_kind: 'dir', src_id: 'x', cov: 'bb49fb7394d2', excluded: { total: 1, wrong_ext: 2, wrong_ext_top: [{ ext: 'vue', n: 2 }], wrong_ext_kinds: 1 }, stale: Array.from({ length: drift }, (_, i) => `f${i}.js`), missing: [] }, meta: { version: 1, capabilities: { f_truncate_limit: 100 } } };
+    },
+    async rules(root) {
+      rulesCalls.push(root);
+      if (rulesFailure !== undefined) return { ok: false, code: 2, error: rulesFailure };
+      return { ok: true, code: 0, data: { source: 'file', path: join(root, '.idx.toml'), extensions: ['go', 'vue'], builtin_extensions: ['go', 'py'], cov: 'abc123' } };
+    },
+    async setExtensions(root, extensions) {
+      setExtensionsCalls.push({ root, extensions });
+      if (setExtensionsResult.ok === false) return setExtensionsResult;
+      return { ok: true, code: 0, data: { extensions: [...extensions].sort(), change: { added: ['vue'], removed: [], before_count: 27, after_count: 28, before_cov: 'a', after_cov: 'b' } } };
     },
     async sync() {
       if (syncDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, syncDelayMs));
@@ -73,8 +87,14 @@ async function harness({ syncDelayMs = 0, changed = 1, removeState, lock: inject
     lock,
     configChanges,
     removeStateCalls,
+    rulesCalls,
+    setExtensionsCalls,
     /** 改"下一次 status 报几个漂移"。 */
     setDrift(next) { drift = next; },
+    /** 让 rules 失败。 */
+    setRulesFailure(next) { rulesFailure = next; },
+    /** 让 setExtensions 失败。 */
+    setSetExtensionsFailure(next) { setExtensionsResult = next; },
   };
 }
 
@@ -438,4 +458,64 @@ test('removeWorkspace：不注入 fake 时，真实删除 <root>/.idx（端到�
   // 索引文件与项目配置不属于"删除"范围。
   assert.equal(existsSync(join(root, 'INDEX.md')), true);
   assert.equal((await store.readGlobal()).workspaces[normalizeRoot(root)], undefined);
+});
+
+test('status：把 cov 与"后缀非白名单"分布带给面板（文件类型选择器要用）', async () => {
+  const { root, methods } = await harness();
+  const res = await methods.status({ root });
+  assert.equal(res.data.cov, 'bb49fb7394d2');
+  assert.deepEqual(res.data.excluded.wrong_ext_top, [{ ext: 'vue', n: 2 }]);
+});
+
+test('rules：转发 idx rules 的 data；失败时 ok:true + data.error', async () => {
+  const { root, methods, rulesCalls, setRulesFailure } = await harness();
+  const ok = await methods.rules({ root });
+  assert.deepEqual(rulesCalls, [root]);
+  assert.deepEqual(ok.data.extensions, ['go', 'vue']);
+  assert.equal(ok.data.builtin_extensions.length, 2);
+
+  setRulesFailure('无法判定');
+  const bad = await methods.rules({ root });
+  assert.equal(bad.ok, true);
+  assert.match(bad.data.error, /无法判定/);
+  assert.equal(bad.data.code, 2);
+});
+
+test('setExtensions：把完整列表交给 idx，返回 change', async () => {
+  const { root, methods, setExtensionsCalls, lock } = await harness();
+  const res = await methods.setExtensions({ root, extensions: ['go', 'vue'] });
+  assert.equal(res.ok, true);
+  assert.deepEqual(setExtensionsCalls, [{ root, extensions: ['go', 'vue'] }]);
+  assert.deepEqual(res.data.change.added, ['vue']);
+  // 写完必须释放 rules 锁，否则之后的同步会被永久挡住。
+  assert.equal(lock.ownerOf(root), undefined);
+});
+
+test('setExtensions：非法参数在起子进程前被拒', async () => {
+  const { root, methods, setExtensionsCalls } = await harness();
+  await assert.rejects(() => methods.setExtensions({ root, extensions: [] }), /非空/);
+  await assert.rejects(() => methods.setExtensions({ root, extensions: 'go' }), /非空/);
+  await assert.rejects(() => methods.setExtensions({ root, extensions: ['a/b'] }), /不合法/);
+  await assert.rejects(() => methods.setExtensions({ root, extensions: ['g o'] }), /不合法/);
+  await assert.rejects(() => methods.setExtensions({ root, extensions: Array.from({ length: 201 }, () => 'go') }), /最多 200/);
+  assert.deepEqual(setExtensionsCalls, []);
+});
+
+test('setExtensions：有同步占着锁 / 任务在跑时拒绝，不并发改规则', async () => {
+  const { root, methods, lock } = await harness();
+  lock.tryAcquire(root, 'auto');
+  await assert.rejects(() => methods.setExtensions({ root, extensions: ['go'] }), /回合末自动同步/);
+  lock.release(root, 'auto');
+
+  const { root: root2, methods: methods2 } = await harness({ syncDelayMs: 30 });
+  await methods2.syncNow({ root: root2 });
+  await assert.rejects(() => methods2.setExtensions({ root: root2, extensions: ['go'] }), /任务在跑/);
+  await waitJob(methods2, root2);
+});
+
+test('setExtensions：idx 写盘失败时把原因透出，并释放锁', async () => {
+  const { root, methods, lock, setSetExtensionsFailure } = await harness();
+  setSetExtensionsFailure({ ok: false, code: 2, error: '后缀不合法' });
+  await assert.rejects(() => methods.setExtensions({ root, extensions: ['go'] }), /后缀不合法/);
+  assert.equal(lock.ownerOf(root), undefined);
 });

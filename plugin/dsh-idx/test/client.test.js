@@ -72,3 +72,24 @@ test('client __logic：今日动态汇总（次数 / 花费 / 文件数 / 失败
     { ok: true, yuan: 0.02, files: 3 },
   ]), { count: 3, yuan: 0.03, files: 5, fails: 1 });
 });
+
+test('client __logic：后缀规范化与校验（与 CLI 同口径的写前预检）', async () => {
+  const mod = await loadClient();
+  const { normalizeExt, extProblem, diffTypes, joinExts } = mod.__logic;
+
+  assert.equal(normalizeExt(' .Vue '), 'vue');
+  assert.equal(normalizeExt('go'), 'go');
+  assert.equal(extProblem('vue'), undefined);
+  assert.equal(extProblem('c++'), undefined);
+  assert.match(extProblem(''), /不能为空/);
+  assert.match(extProblem('a/b'), /不能含/);
+  assert.match(extProblem('a.b'), /只写扩展名/);
+  assert.match(extProblem('a b'), /空格/);
+
+  assert.deepEqual(diffTypes(['go', 'py'], ['go', 'vue', 'svelte']), {
+    added: ['svelte', 'vue'], removed: ['py'],
+  });
+  assert.deepEqual(diffTypes(['go'], ['go']), { added: [], removed: [] });
+  assert.equal(joinExts([]), '无');
+  assert.equal(joinExts(['vue', 'go']), '.vue、.go');
+});

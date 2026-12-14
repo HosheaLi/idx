@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
       sync: '正在同步',
       build: '正在建索引',
       remove: '正在删除',
+      rules: '正在改文件类型',
     };
 
     /** 语义 token。 */
@@ -128,6 +129,39 @@ window.__ModuleLoader__.load({
       const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
       if (n > 0 && n < 0.01) return '<¥0.01';
       return `¥${n.toFixed(2)}`;
+    }
+
+    /** 后缀判据：与 CLI 的 normalizeExtensions 同口径（这里只做写前预检，最终以 idx 的校验为准）。 */
+    const EXT_RE = /^[a-z0-9][a-z0-9_+-]*$/;
+
+    /** 把用户输入折成规范后缀：小写、去掉一个前导点。 */
+    function normalizeExt(raw) {
+      return String(raw ?? '').trim().toLowerCase().replace(/^\./, '');
+    }
+
+    /** 后缀的非法原因；合法返回 undefined。 */
+    function extProblem(ext) {
+      if (ext === '') return '后缀不能为空';
+      if (/\s/.test(ext)) return '后缀不能含空格';
+      if (ext.includes('/')) return '后缀不能含 /（路径匹配请用 exclude 规则）';
+      if (ext.includes('.')) return '只写扩展名，例如 vue 而不是 .vue 之外的形式；不要写 a.b';
+      if (!EXT_RE.test(ext)) return '后缀只能用字母、数字、下划线、加号、连字符';
+      return undefined;
+    }
+
+    /** 两个后缀列表的差集（排序后）。 */
+    function diffTypes(before, after) {
+      const oldSet = new Set(before);
+      const newSet = new Set(after);
+      return {
+        added: after.filter((ext) => !oldSet.has(ext)).sort(),
+        removed: before.filter((ext) => !newSet.has(ext)).sort(),
+      };
+    }
+
+    /** 后缀列表 → `.a、.b`；空列表给「无」。 */
+    function joinExts(exts) {
+      return exts.length === 0 ? '无' : exts.map((ext) => `.${ext}`).join('、');
     }
 
     // ── 基础组件 ───────────────────────────────────────────────────────────
@@ -415,8 +449,175 @@ window.__ModuleLoader__.load({
       h(Btn, { onClick: onConfirm, disabled: busy, tone: danger ? 'danger' : 'primary', ariaLabel: label }, confirmLabel));
     }
 
+    /**
+     * 「索引哪些文件类型」编辑器。
+     *
+     * 语义要点（与 `idx rules set-extensions` 一致）：
+     *  - 白名单是**整体替换**，勾选框里的就是最终列表；
+     *  - 改动写进**项目的** `<root>/.idx.toml`（规则必须随项目走，I7′），
+     *    所以写前必须有确认条——它会改一个随仓库入库的文件，并让旧索引判过期；
+     *  - 内置 27 种 + 项目自定义的并集都列出来，用户才加得回默认值；
+     *  - `status.excluded.wrong_ext_top` 给出"检测到但没索引"的后缀与条数。
+     */
+    function FileTypeEditor({ rules, status, busy, onSave, onClose }) {
+      // hooks 必须在任何 return 之前：rules 是异步到达的，组件会先挂载再拿到数据，
+      // 提前 return 会让 hooks 顺序变化（React 会直接报错）。
+      const current = Array.isArray(rules?.extensions) ? rules.extensions : [];
+      const [draft, setDraft] = useState(current);
+      const [input, setInput] = useState('');
+      const [problem, setProblem] = useState();
+      const [confirming, setConfirming] = useState(false);
+      // 规则是异步到的：第一次拿到时把草稿同步成当前白名单；之后不再重置，
+      // 否则后台刷新 rules 会把用户正在勾的改动冲掉。
+      const seeded = useRef(false);
+      useEffect(() => {
+        if (seeded.current || rules === undefined) return;
+        seeded.current = true;
+        setDraft(Array.isArray(rules.extensions) ? rules.extensions : []);
+      }, [rules]);
+
+      if (rules === undefined) {
+        return h('div', {
+          style: { border: `1px solid ${T.border}`, borderRadius: 10, padding: '10px 12px', color: T.dim, fontSize: 11 },
+        }, '正在读取这个项目的覆盖规则…');
+      }
+      const builtin = Array.isArray(rules.builtin_extensions) ? rules.builtin_extensions : [];
+
+      const suggestions = (status?.excluded?.wrong_ext_top ?? [])
+        .filter((item) => item && typeof item.ext === 'string' && item.ext !== '' && item.n > 0 && !draft.includes(item.ext));
+      const extras = draft.filter((ext) => !builtin.includes(ext));
+      const diff = diffTypes(current, draft);
+      const empty = draft.length === 0;
+
+      const toggle = (ext) => {
+        setProblem(undefined);
+        setDraft((prev) => (prev.includes(ext) ? prev.filter((item) => item !== ext) : [...prev, ext].sort()));
+      };
+
+      const addCustom = () => {
+        const ext = normalizeExt(input);
+        const bad = extProblem(ext);
+        if (bad !== undefined) {
+          setProblem(bad);
+          return;
+        }
+        if (!draft.includes(ext)) setDraft((prev) => [...prev, ext].sort());
+        setInput('');
+        setProblem(undefined);
+      };
+
+      const saveLabel = busy ? '写入中…' : '确认写入';
+
+      return h('div', {
+        style: {
+          border: `1px solid ${T.border}`, borderRadius: 10, padding: '10px 12px',
+          background: T.layer2, display: 'flex', flexDirection: 'column', gap: 8,
+          fontSize: 11, color: T.dim,
+        },
+      },
+      h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
+        h('span', { style: { fontSize: 12, fontWeight: 600, color: T.text } }, '索引哪些文件类型'),
+        h('span', { style: { flex: '1 1 200px' } }, '勾选的就是白名单全部（整体替换，不是追加）。'),
+        h(Btn, { onClick: onClose, disabled: busy, tone: 'quiet' }, '收起')),
+
+      h('div', {
+        style: { lineHeight: '17px', color: T.faint },
+      }, '改动写进项目的 .idx.toml（随仓库入库，其他机器/CI 也会生效）；所有旧索引会判过期，需要点「建索引」重建。'),
+
+      suggestions.length > 0
+        ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+          h('span', { style: { color: T.warn } }, `检测到未索引：`),
+          suggestions.slice(0, 6).map((item) => h(Btn, {
+            key: item.ext,
+            onClick: () => toggle(item.ext),
+            disabled: busy,
+            title: `把 .${item.ext} 加进白名单（当前有 ${item.n} 个文件被挡在外面）`,
+          }, `+ .${item.ext} ${item.n}`)))
+        : null,
+
+      h('div', {
+        style: { display: 'flex', flexWrap: 'wrap', gap: '4px 0' },
+      },
+      builtin.map((ext) => h('label', {
+        key: ext,
+        style: {
+          display: 'inline-flex', alignItems: 'center', gap: 5, width: 76,
+          color: draft.includes(ext) ? T.text : T.dim, cursor: busy ? 'default' : 'pointer',
+        },
+      },
+      h('input', {
+        type: 'checkbox',
+        checked: draft.includes(ext),
+        disabled: busy,
+        onChange: () => toggle(ext),
+        style: { accentColor: T.focus, margin: 0 },
+      }),
+      `.${ext}`))),
+
+      extras.length > 0
+        ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+          h('span', { style: { color: T.faint } }, '项目自定义：'),
+          extras.map((ext) => h(Btn, {
+            key: ext,
+            onClick: () => toggle(ext),
+            disabled: busy,
+            tone: 'quiet',
+            title: `从白名单移除 .${ext}`,
+            ariaLabel: `移除后缀 ${ext}`,
+          }, `.${ext} ×`)))
+        : null,
+
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+        h('span', { style: { color: T.faint } }, '其他后缀'),
+        h('input', {
+          type: 'text',
+          value: input,
+          placeholder: '如 vue 或 .svelte',
+          disabled: busy,
+          onChange: (event) => { setInput(event.target.value); setProblem(undefined); },
+          onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); addCustom(); } },
+          style: {
+            height: 26, width: 140, padding: '0 7px', borderRadius: 7, fontSize: 12,
+            border: `1px solid ${problem === undefined ? T.borderStrong : T.error}`,
+            background: T.card, color: T.text, outline: 'none',
+          },
+        }),
+        h(Btn, { onClick: addCustom, disabled: busy || input.trim() === '' }, '加入')),
+
+      problem !== undefined
+        ? h('div', { style: { color: T.error } }, problem)
+        : null,
+
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+        h('span', { style: { flex: '1 1 120px', color: empty ? T.error : T.faint } },
+          empty ? '至少要选一种，否则没有文件会进索引' : `已选 ${draft.length} 种`),
+        h(Btn, { onClick: onClose, disabled: busy }, '取消'),
+        h(Btn, {
+          onClick: () => setConfirming(true),
+          disabled: busy || empty || (diff.added.length === 0 && diff.removed.length === 0),
+          tone: 'primary',
+          title: '写入前会再确认一次',
+        }, '写入…')),
+
+      confirming
+        ? h(ConfirmBar, {
+          busy,
+          label: '确认修改索引文件类型',
+          confirmLabel: saveLabel,
+          text: h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+            h('span', null, `将文件类型从 ${current.length} 种改为 ${draft.length} 种（新增：${joinExts(diff.added)}；移除：${joinExts(diff.removed)}）。`),
+            h('span', { style: { color: T.faint } },
+              '写入项目的 .idx.toml 后，所有旧索引会判过期，需要重建；新增类型的文件按文件计费。')),
+          onCancel: () => setConfirming(false),
+          // 先收起确认条：busy 期间编辑器禁用；失败时 flash 说明原因，编辑器保持打开。
+          onConfirm: () => { setConfirming(false); void onSave(draft); },
+        })
+        : null,
+      );
+    }
+
     /** 一张工作区卡片。 */
-    function WorkspaceCard({ row, status, busy, onMode, onAction, onLimits, onRemove }) {
+    function WorkspaceCard({ row, status, rules, busy, onMode, onAction, onLimits, onRemove, onTypes, onLoadRules }) {
       const runtime = row.runtime ?? {};
       const job = row.job ?? {};
       const config = row.config ?? {};
@@ -426,6 +627,7 @@ window.__ModuleLoader__.load({
       const [deleting, setDeleting] = useState(false);
       const deleteRef = useRef(undefined);
       const [editingLimits, setEditingLimits] = useState(false);
+      const [editingTypes, setEditingTypes] = useState(false);
       const [budgetDraft, setBudgetDraft] = useState('');
       const [filesDraft, setFilesDraft] = useState('');
       const [limitsError, setLimitsError] = useState();
@@ -500,6 +702,21 @@ window.__ModuleLoader__.load({
               setEditingLimits((open) => !open);
             },
           }, `预算 ${money(config.dailyBudgetYuan)}/天 · 单回合 ≤ ${config.maxFilesPerTurn ?? 100} 个`),
+          // 文件类型入口：显示生效白名单的种数；读不到规则时给出可点的重试。
+          h(MetaLink, {
+            title: rules?.error !== undefined
+              ? `读取覆盖规则失败：${rules.error}（点这里重试）`
+              : '选择哪些后缀进索引（写入项目的 .idx.toml）',
+            onClick: () => {
+              // 只对首屏前 6 个工作区预读规则：其余卡片在这里按需拉，
+              // 拉取期间编辑器显示"正在读取…"。
+              if (rules === undefined) onLoadRules(row.root);
+              if (rules?.error !== undefined) { onLoadRules(row.root); return; }
+              setEditingTypes((open) => !open);
+            },
+          }, rules?.error !== undefined
+            ? '文件类型读取失败'
+            : `文件类型 ${Array.isArray(rules?.extensions) ? rules.extensions.length : '…'} 种`),
           // 只在真的花过钱时显示：v1 旧账无法归因，硬显示 ¥0.00 反而像在撒谎。
           row.spendToday !== undefined && row.spendToday.spendYuan > 0
             ? `今日 ${money(row.spendToday.spendYuan)} / ${money(config.dailyBudgetYuan)}`
@@ -533,6 +750,19 @@ window.__ModuleLoader__.load({
         ? h('div', {
           style: { fontSize: 11, lineHeight: '16px', color: limitsError === undefined ? T.faint : T.error },
         }, limitsError ?? '额度按「这个工作区」单独算。单回合文件数超上限时本回合放弃，连续 3 次降级停手——这时手动点一次「同步」。')
+        : null,
+
+      editingTypes
+        ? h(FileTypeEditor, {
+          rules,
+          status,
+          busy,
+          onClose: () => setEditingTypes(false),
+          onSave: async (extensions) => {
+            const saved = await onTypes(row.root, extensions);
+            if (saved) setEditingTypes(false);
+          },
+        })
         : null,
 
       missingIndex || runtime.lastError !== undefined
@@ -660,6 +890,7 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState(undefined);
       const [busyRoot, setBusyRoot] = useState(undefined);
       const [statuses, setStatuses] = useState({});
+      const [rulesByRoot, setRulesByRoot] = useState({});
       const [adding, setAdding] = useState(false);
       const [logOpen, setLogOpen] = useState(false);
       // 删除成功但"仍生效"的工作区：toast 6 秒就没了，这条常驻到本页关闭或重新添加。
@@ -692,11 +923,24 @@ window.__ModuleLoader__.load({
               label: data.status,
               drift,
               srcKind: data.srcKind,
+              // 「后缀非白名单」分布：文件类型编辑器据此给出「检测到未索引」建议。
+              excluded: data.excluded,
+              cov: data.cov,
               detail: drift > 0 ? `${data.srcKind} 后端 ｜ 漂移 ${drift} 个文件` : `${data.srcKind} 后端 ｜ 与索引一致`,
             },
           }));
         } catch (cause) {
           setStatuses((prev) => ({ ...prev, [root]: { tone: 'error', label: '检测失败', detail: String(cause?.message ?? cause) } }));
+        }
+      }, []);
+
+      /** 读一个工作区的生效覆盖规则（文件类型选择器要用）。 */
+      const loadRules = useCallback(async (root) => {
+        try {
+          const data = await rpc('rules', { root });
+          setRulesByRoot((prev) => ({ ...prev, [root]: data }));
+        } catch (cause) {
+          setRulesByRoot((prev) => ({ ...prev, [root]: { error: String(cause?.message ?? cause) } }));
         }
       }, []);
 
@@ -716,9 +960,12 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         void (async () => {
           const data = await refresh();
-          for (const row of (data?.workspaces ?? []).slice(0, 6)) void loadStatus(row.root);
+          for (const row of (data?.workspaces ?? []).slice(0, 6)) {
+            void loadStatus(row.root);
+            void loadRules(row.root);
+          }
         })();
-      }, [refresh, loadStatus]);
+      }, [refresh, loadStatus, loadRules]);
 
       // 有任务在跑就轮询；任务**刚跑完**的那一刻补一次 status（漂移与花费都在那里），
       // 否则卡片会一直挂着开始前的漂移数。
@@ -768,6 +1015,29 @@ window.__ModuleLoader__.load({
           return `已保存：每天 ${money(patch.dailyBudgetYuan)}，单回合 ≤ ${patch.maxFilesPerTurn} 个文件`;
         });
       }, [act]);
+
+      /**
+       * 写后缀白名单。成功后刷新规则与状态（cov 变了 → 下次 status 报 OVERDUE）。
+       * 返回 true 让卡片关闭编辑器；失败由 flash 说明原因。
+       */
+      const onTypes = useCallback(async (root, extensions) => {
+        setBusyRoot(root);
+        try {
+          const data = await rpc('setExtensions', { root, extensions });
+          const change = data?.change ?? {};
+          const added = joinExts(Array.isArray(change.added) ? change.added : []);
+          const removed = joinExts(Array.isArray(change.removed) ? change.removed : []);
+          flash('ok', `已写入 .idx.toml：文件类型 ${change.before_count ?? '?'} → ${change.after_count ?? extensions.length} 种`
+            + `（新增 ${added}；移除 ${removed}）。请点「建索引」重建索引。`);
+          await Promise.all([loadRules(root), loadStatus(root)]);
+          return true;
+        } catch (cause) {
+          flash('error', `修改文件类型失败：${String(cause?.message ?? cause)}`);
+          return false;
+        } finally {
+          setBusyRoot(undefined);
+        }
+      }, [flash, loadRules, loadStatus]);
 
       const onAction = useCallback((action, root) => {
         void act(root, action === 'status' ? '检测' : action === 'build' ? '建索引' : '同步', async () => {
@@ -919,11 +1189,14 @@ window.__ModuleLoader__.load({
             key: row.root,
             row,
             status: statuses[row.root],
+            rules: rulesByRoot[row.root],
             busy: busyRoot === row.root,
             onMode,
             onAction,
             onLimits,
             onRemove,
+            onTypes,
+            onLoadRules: loadRules,
           }))),
 
       // 三种模式的常驻说明：用户要能一眼看出「仅工具」和「自动」的差别
@@ -981,7 +1254,10 @@ window.__ModuleLoader__.load({
       return { count: list.length, yuan: Math.round(yuan * 1e4) / 1e4, files, fails };
     }
 
-    exports.__logic = { shortenPath, baseName, shortTime, money, MODES, summarizeLog };
+    exports.__logic = {
+      shortenPath, baseName, shortTime, money, MODES, summarizeLog,
+      normalizeExt, extProblem, diffTypes, joinExts,
+    };
     return module.exports;
   },
 });

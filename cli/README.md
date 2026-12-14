@@ -3,7 +3,7 @@
 > 在项目根维护一份**能自我证明新鲜度**的代码索引：让 AI coding agent 用几十毫秒确认它可信，
 > 再用最少的 token 拿到项目全局认知。
 
-**版本 0.0.1**（[变更记录](CHANGELOG.md)）· 命令面八个子命令 + 一个 MCP 服务端（`idx-mcp`）·
+**版本 0.0.1**（[变更记录](CHANGELOG.md)）· 命令面九个子命令 + 一个 MCP 服务端（`idx-mcp`）·
 三种数据源（git / svn / dir）全部可用。
 
 **状态说清楚**——不写"已完成"三个字就完事：
@@ -77,6 +77,7 @@ idx verify          # 提交↔提交的覆盖谓词；给 pre-commit 与 CI 用
 | `idx build [--rev R]` | **生成（花钱）** | 全量重建；**未配置模型时写骨架条目**（免费，仍可校验/可进门禁） |
 | `idx init [--hook[=off]] [--agents=off]` | 接入 | 写 `.idx.toml`；给 `AGENTS.md` 加一行指针（缺失则创建、存在则追加、幂等，判据是 `<!-- idx-managed -->`；`--agents=off` 跳过）；装/卸 pre-commit 门禁（**不产生任何 commit**）。钩子写死 idx 的**绝对路径**（不依赖 PATH），二进制缺失/不可执行时**打警告并放行**——绝不卡住提交；svn/dir 下装不了（无"提交"可挂载），`verify` 走 CI |
 | `idx cache gc\|stat` | 接入 | 内容寻址缓存的清理与统计（`stat.tsv` 只报不删） |
+| `idx rules [--json]` / `idx rules set-extensions <ext>...` | 确定性 | 看/改覆盖规则：`set-extensions` **整体替换**后缀白名单并写回 `<root>/.idx.toml`（只动 `extensions`，其他键与注释保留）；改完 `cov` 变 → 旧索引判 `OVERDUE`，需 `idx build` 重建 |
 | `idx --version` / `-v` | 信息 | 打印版本号；唯一来源是 `internal/version`，MCP 的 `serverInfo` 读同一个常量 |
 | `idx-mcp` | MCP | 只读三工具 `idx_read`/`idx_status`/`idx_verify`，见 [M4 冻结](docs/plan/M4-MCP.md)；**它不会自己注册进宿主**，接法见下节 |
 

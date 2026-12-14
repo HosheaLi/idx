@@ -117,7 +117,15 @@ var lexByLang = map[Lang]lexSpec{
 // codeOnly 返回"注释已剥离、**字符串原样保留**、行结构不变"的文本。
 //
 // 它是 Normalize 的前处理：字符串是数据，数据变了就不能算 C0。
-func codeOnly(src []byte, lang Lang) string { return scanCode(src, lang, false) }
+func codeOnly(src []byte, lang Lang) string {
+	if isSFC(lang) {
+		// C0 判据要看见**整份** SFC 的变化：模板改了、样式改了，F 都该重写。
+		// 这里刻意不裁到脚本块——裁掉模板会让"只改模板"判成 C0（静默保留旧 F）。
+		// 代价是脚本里的注释变化也算 C1（多花一次 F 重写），方向选保守的一侧。
+		return string(src)
+	}
+	return scanCode(src, lang, false)
+}
 
 // codeScoped 与 codeOnly 同源，但**跨行字符串的串内内容被置空**（只保留换行）。
 //
@@ -127,7 +135,17 @@ func codeOnly(src []byte, lang Lang) string { return scanCode(src, lang, false) 
 // 真的导出声明。置空串内内容既挡住了这类假声明，又保留了行号与串外的代码。
 //
 // 两个函数都不该看见注释；LangOther 没有构词表，返回原文（未知语言不做任何猜测）。
-func codeScoped(src []byte, lang Lang) string { return scanCode(src, lang, true) }
+func codeScoped(src []byte, lang Lang) string {
+	if isSFC(lang) {
+		// 只保留 <script> 内容再交给 TS/JS 的构词表：模板与样式里的
+		// `import`、`function` 字样不是代码，不能变成声明或依赖。
+		return scanCode(sfcScript(src), LangTS, true)
+	}
+	return scanCode(src, lang, true)
+}
+
+// isSFC 报告 lang 是否是单文件组件（`.vue` / `.svelte`）。
+func isSFC(lang Lang) bool { return lang == LangVue || lang == LangSvelte }
 
 // scanCode 是上面两个入口的实现。maskMultiLineStrings 为真时，跨行字符串的内部
 // 内容被置空（换行保留），定界符与串外文本照旧。

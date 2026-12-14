@@ -23,6 +23,7 @@ export const TIMEOUTS = Object.freeze({
   verify: 60_000,
   sync: 15 * 60_000,
   build: 60 * 60_000,
+  rules: 30_000,
 });
 
 /** 默认二进制位置：`go install` 落在 `$(go env GOPATH)/bin`，不在 PATH 上。 */
@@ -150,6 +151,22 @@ export function parseSyncSummary(text) {
   out.tokensIn = pick(/tokens\s*输入\s*(\d+)/) ?? 0;
   out.tokensOut = pick(/输出\s*(\d+)/) ?? 0;
   return out;
+}
+
+/**
+ * 给"命令不认识"的报错补一句可执行的修复提示。
+ *
+ * 旧 `idx` 二进制没有 `rules` 子命令，面板只会看到 `未知子命令 "rules"`；
+ * 用户需要知道的是"重装二进制"，而不是去改项目配置。
+ *
+ * @param error - 原始 stderr / 错误文本。
+ * @returns 可能追加了提示的文本。
+ */
+function withInstallHint(error) {
+  if (/未知子命令|unknown command|flag provided but not defined/i.test(error)) {
+    return `${error}（idx 二进制可能是旧版本：cd cli && make install）`;
+  }
+  return error;
 }
 
 /**
@@ -335,5 +352,54 @@ export function createIdxCli({ bin = defaultBinPath(), logger, spawnImpl = spawn
     return { ok: res.code === 0, code: res.code, text, summary: parseSyncSummary(text) };
   }
 
-  return { bin, available, status, read, verify, sync, build, run };
+  /**
+   * `idx rules --json`：生效的覆盖规则（白名单 / 体积上限 / 排除表 / cov）。
+   *
+   * 读取是确定性的：零模型、零网络，改完文件类型后也用它复核落盘结果。
+   *
+   * @param root - 项目根。
+   * @param options - `{ signal }`。
+   * @returns `{ ok, code, data, error }`。
+   */
+  async function rules(root, { signal } = {}) {
+    const res = await run(['rules', '--json'], { root, timeoutMs: TIMEOUTS.rules, signal });
+    if (!available()) return { ok: false, code: res.code, error: `idx 不可执行：${bin}` };
+    try {
+      const parsed = JSON.parse(res.stdout);
+      if (parsed?.success !== true || parsed?.data === undefined) {
+        return { ok: false, code: res.code, error: withInstallHint((res.stderr || parsed?.error || 'rules --json 的形状不认识').trim()) };
+      }
+      return { ok: true, code: res.code, data: parsed.data };
+    } catch (error) {
+      return { ok: false, code: res.code, error: withInstallHint((res.stderr || String(error?.message ?? error)).trim()) };
+    }
+  }
+
+  /**
+   * `idx rules set-extensions <ext>...`：整体替换后缀白名单并写回 `.idx.toml`。
+   *
+   * 参数是**完整列表**（白名单是整体替换语义），不是增量。
+   *
+   * @param root - 项目根。
+   * @param extensions - 后缀数组（已由调用方做工具侧校验）。
+   * @param options - `{ signal }`。
+   * @returns `{ ok, code, data, error }`；`data.change` 带增删与 cov 变化。
+   */
+  async function setExtensions(root, extensions, { signal } = {}) {
+    const res = await run(['rules', '--json', 'set-extensions', ...extensions], {
+      root, timeoutMs: TIMEOUTS.rules, signal,
+    });
+    if (!available()) return { ok: false, code: res.code, error: `idx 不可执行：${bin}` };
+    try {
+      const parsed = JSON.parse(res.stdout);
+      if (parsed?.success !== true || parsed?.data === undefined) {
+        return { ok: false, code: res.code, error: withInstallHint((res.stderr || parsed?.error || 'rules set-extensions 失败').trim()) };
+      }
+      return { ok: true, code: res.code, data: parsed.data };
+    } catch (error) {
+      return { ok: false, code: res.code, error: withInstallHint((res.stderr || String(error?.message ?? error)).trim()) };
+    }
+  }
+
+  return { bin, available, status, read, verify, sync, build, rules, setExtensions, run };
 }

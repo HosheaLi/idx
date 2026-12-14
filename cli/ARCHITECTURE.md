@@ -37,17 +37,27 @@ idx init    [--repo P] [--hook] [--hook=off] [--agents=off]
                                         钩子写死 idx 的**绝对路径**（R9），二进制缺失/
                                         不可执行时打警告并 exit 0 放行——绝不卡住提交
 idx cache   gc | stat
+idx rules   [--repo P] [--json]
+                                        查看生效的覆盖规则（后缀白名单 / 体积上限 /
+                                        排除表 / 预设 / cov），来源是内置默认 + 项目
+                                        的 .idx.toml；--json 供面板消费
+idx rules   [--repo P] [--json] set-extensions <ext>...
+                                        **整体替换**后缀白名单并写回 <root>/.idx.toml
+                                        （只动 extensions 一项：backend / 体积上限 /
+                                        exclude / preset 与注释逐字保留）。
+                                        改完 cov 变 → 所有旧索引判 OVERDUE，需重建
 ```
 
 > `status --json` 的 schema 冻结在 [M2-接口冻结 §8](docs/plan/M2-接口冻结.md)；
 > MCP 服务端（`idx-mcp`，只读三工具）见 [M4-MCP](docs/plan/M4-MCP.md)。
-> 实现状态：命令面八条（`status`/`read`/`verify`/`build`/`sync`/`init`/`repos`/`cache`）与 `idx-mcp` 服务端全部已交付（2026-10-13）。
+> 实现状态：命令面九条（`status`/`read`/`verify`/`build`/`sync`/`init`/`repos`/`cache`/`rules`）
+> 与 `idx-mcp` 服务端全部已交付（`rules` 于 2026-12-13 追加）。
 
 **分层**（这个分层决定了哪些命令能进 pre-commit）：
 
 | 层 | 命令 | 模型 | 网络 | 成本（当前值见 [METRICS](docs/METRICS.md)） |
 |---|---|---|---|---|
-| 确定性 | `status` `verify` `read` `repos` | ❌ | ❌ | `verify` 门禁 ~9.4ms 级（原型期单项）；`status` 完整 ~100ms 级（6,804 文件 **101.7ms**，2026-10-15）；`--worktree` 热 143.6ms / 冷 329.4ms |
+| 确定性 | `status` `verify` `read` `repos` `rules` | ❌ | ❌ | `verify` 门禁 ~9.4ms 级（原型期单项）；`status` 完整 ~100ms 级（6,804 文件 **101.7ms**，2026-10-15）；`--worktree` 热 143.6ms / 冷 329.4ms |
 | 生成 | `sync` `build` | ✅ | 视 provider | 秒级/文件 |
 | 接入 | `init` + 指针 + 钩子；`repos rm`（只改本机清单与本地状态） | ❌ | ❌ | 一次性 |
 
@@ -1253,6 +1263,15 @@ OpenAI 兼容端点；`idx` 不下载权重、不启动/停止进程、不管显
 | 路径排除（用户） | `<root>/.idx.toml` 的 `exclude` 表（追加，不可减；语义见 §2.2） |
 | 路径排除（可选预设） | `preset = "vendor-libs"` —— 按**库名目录**排除（`jquery/` `spreadJs/` `codemirror/`…）。**默认不开**：它是启发式，会误杀含库名的自有代码（见 §9.1.1） |
 
+> **可选类型（`.vue` / `.svelte`）不在内置白名单里，是项目级选择**（2026-12-13）。
+> 它们进不进覆盖集合由 `.idx.toml` 的 `extensions` 决定——内置默认保持 27 项，
+> 因为改默认表**就是改规格**：`cov` 会变，所有既有索引判 `OVERDUE`。
+> 面板的「文件类型」选择器与 `idx rules set-extensions` 写的是同一个键。
+>
+> SFC（单文件组件）的 `A`/`R` 只从 `<script>` 块里抽（`internal/extract/sfc.go`），
+> 模板与样式里的 `import` / 函数字样是文本、不是代码；块外内容替换成等量换行以保留行结构。
+> `C0` 判据（`Normalize`）刻意**不**裁剪模板：只改模板也要重写 `F`，不能判成"没变"。
+
 **内容层**（需要读文件，**只对新增/漂移的文件跑**）
 
 | 规则 | 默认值 |
@@ -1446,6 +1465,15 @@ build 时 FileUtils.java 有 757 KB → 按体积规则排除
 
 用户在 `<root>/.idx.toml` 里可增删白名单与排除表——**这是 R2/R4 能否成立的开关**，
 也是 §2.2 要求它随项目版本化的原因。
+
+写入路径有两条，语义完全相同（都走 `coverage.WriteExtensions`）：
+
+- `idx rules set-extensions <ext>...` —— CLI 与脚本；
+- 设置 →「索引」→ 工作区卡片的「文件类型」—— 面板，写前有确认条。
+
+两者都**只替换 `[coverage].extensions` 的值**：`backend` / `max_file_bytes` / `exclude` /
+`preset` 与注释逐字保留，写入是原子的（同目录临时文件 + rename）。
+白名单是**整体替换**——传进来的列表就是最终集合，不是追加。
 
 ### 9.2 六种状态
 

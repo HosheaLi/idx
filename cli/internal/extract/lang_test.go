@@ -49,6 +49,8 @@ func TestDetect_后缀判定(t *testing.T) {
 		{"a.hh", LangCPP},
 		{"a.hxx", LangCPP},
 		{"a.cs", LangCSharp},
+		{"App.vue", LangVue},
+		{"components/Card.svelte", LangSvelte},
 	}
 
 	for _, c := range cases {
@@ -87,6 +89,7 @@ func TestDetect_大小写不敏感(t *testing.T) {
 		{"A.SWIFT", LangSwift},
 		{"A.TSX", LangTS},
 		{"A.CPP", LangCPP},
+		{"A.VUE", LangVue},
 	}
 	for _, c := range cases {
 		if got := Detect(c.path); got != c.want {
@@ -105,6 +108,7 @@ func TestLang_字面量(t *testing.T) {
 		{LangTS, "typescript"}, {LangJS, "javascript"}, {LangJava, "java"},
 		{LangKotlin, "kotlin"}, {LangRust, "rust"}, {LangRuby, "ruby"},
 		{LangC, "c"}, {LangCPP, "cpp"}, {LangCSharp, "csharp"},
+		{LangVue, "vue"}, {LangSvelte, "svelte"},
 		{LangOther, "other"},
 	}
 	for _, c := range cases {

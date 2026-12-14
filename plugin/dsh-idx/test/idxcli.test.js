@@ -68,6 +68,59 @@ test('二进制不存在时 available=false，status 仍不抛', async () => {
   assert.equal(res.ok, false);
 });
 
+test('rules：解析 --json 的 data（含 builtin_extensions 与 change）', async () => {
+  const json = JSON.stringify({
+    success: true,
+    data: { source: 'file', extensions: ['go', 'vue'], builtin_extensions: ['go', 'py'], cov: 'abc123' },
+    error: null,
+    meta: { version: 1 },
+  });
+  const bin = await fakeBin(`if [ "$1" = "rules" ]; then printf '%s' ${JSON.stringify(json)}\nexit 0\nfi\nexit 1`);
+  const cli = createIdxCli({ bin });
+  const res = await cli.rules('/tmp');
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.extensions, ['go', 'vue']);
+  assert.deepEqual(res.data.builtin_extensions, ['go', 'py']);
+});
+
+test('rules：坏 JSON / 非零退出时给出 stderr 原文', async () => {
+  const bin = await fakeBin(`echo '无法判定' >&2
+exit 2`);
+  const cli = createIdxCli({ bin });
+  const res = await cli.rules('/tmp');
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 2);
+  assert.match(res.error, /无法判定/);
+});
+
+test('setExtensions：把完整后缀列表按「rules --json set-extensions」传给子进程', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-idx-cli-'));
+  const argvFile = join(dir, 'argv.txt');
+  const json = JSON.stringify({
+    success: true,
+    data: { extensions: ['go', 'vue'], change: { added: ['vue'], removed: [], before_count: 27, after_count: 28, before_cov: 'a', after_cov: 'b' } },
+    error: null,
+    meta: { version: 1 },
+  });
+  // $1=rules $2=--json $3=set-extensions $4..=后缀
+  const bin = await fakeBin(`printf '%s\\n' "$@" > ${JSON.stringify(argvFile)}\nprintf '%s' ${JSON.stringify(json)}`);
+  const cli = createIdxCli({ bin });
+
+  const res = await cli.setExtensions('/tmp', ['go', 'vue']);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.change.added, ['vue']);
+  const argv = (await (await import('node:fs/promises')).readFile(argvFile, 'utf8')).trim().split('\n');
+  assert.deepEqual(argv, ['rules', '--json', 'set-extensions', 'go', 'vue']);
+});
+
+test('setExtensions：非零退出时 ok=false', async () => {
+  const bin = await fakeBin(`echo '后缀不合法' >&2\nexit 2`);
+  const cli = createIdxCli({ bin });
+  const res = await cli.setExtensions('/tmp', ['go']);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /后缀不合法/);
+});
+
 test('checkCapabilities：缺失或旧口径拒绝，≥100 通过', () => {
   assert.equal(checkCapabilities({ version: 1, capabilities: { f_truncate_limit: 100 } }).ok, true);
   assert.equal(checkCapabilities({ version: 1, capabilities: { f_truncate_limit: 120 } }).ok, true);

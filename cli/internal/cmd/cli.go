@@ -61,6 +61,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return runRepos(args[1:], stdout, stderr)
 	case "cache":
 		return runCache(args[1:], stdout, stderr)
+	case "rules":
+		return runRules(args[1:], stdout, stderr)
 	case "-v", "--version":
 		fmt.Fprintf(stdout, "idx %s\n", version.Version)
 		return exitOK
@@ -98,6 +100,9 @@ func usage(w io.Writer) {
   idx repos rm [--keep-state] <name|path>...                 从本机仓库清单移除；默认清理
                                                             本地状态（不改 INDEX.md）
   idx cache   gc | stat                                      内容寻址缓存：清理与统计
+  idx rules   [--repo P] [--json]                            查看生效的覆盖规则（后缀白名单等）
+  idx rules   [--repo P] [--json] set-extensions <ext>...    整体替换后缀白名单，写回 <root>/.idx.toml
+                                                             （只改 extensions，其余键与注释保留）
   idx --version                                              打印版本号
 
 exit code：0 正常 / 1 有漂移或校验失败 / 2 无法判定 / 3 未建立索引或生成失败

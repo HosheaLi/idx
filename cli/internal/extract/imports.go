@@ -82,7 +82,7 @@ func collectImports(text string, lang Lang) []string {
 		return collectGoImports(text)
 	case LangPython:
 		return collectPythonImports(text)
-	case LangTS, LangJS:
+	case LangTS, LangJS, LangVue, LangSvelte:
 		return collectImportsBy(text, esFromRE, esRequireRE, esDynamicRE)
 	case LangJava:
 		return collectJavaImports(text)
